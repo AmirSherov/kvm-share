@@ -18,6 +18,7 @@ class Client:
         self.host = host
         self.port = port
         self.connection = None
+        self.running = True
 
         self.mouse_ctl = mouse.Controller()
         self.kb_ctl = keyboard.Controller()
@@ -41,15 +42,24 @@ class Client:
         self._start_hotkeys()
 
         try:
-            while True:
+            while self.running:
                 self._session(width, height)
-                time.sleep(RECONNECT_DELAY)
+                if self.running:
+                    time.sleep(RECONNECT_DELAY)
         except KeyboardInterrupt:
-            print("\n[client] остановлен")
+            pass
         finally:
             self._release_all()
             if self._hotkeys:
                 self._hotkeys.stop()
+            print("[client] остановлен")
+
+    def shutdown(self):
+        if not self.running:
+            return
+        self.running = False
+        if self.connection:
+            self.connection.close()
 
     def _start_hotkeys(self):
         try:

@@ -44,6 +44,7 @@ class Server:
         self.mode = LOCAL
         self.remote_x, self.remote_y = 0.0, 0.0
         self.connection = None
+        self.listener = None
         self.running = True
         self._mode_lock = threading.RLock()
 
@@ -71,6 +72,7 @@ class Server:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("0.0.0.0", self.port))
         listener.listen(1)
+        self.listener = listener
 
         print(f"[server] экран {self.width}x{self.height}, второй ПК: {self.side}")
         print(f"[server] порт {self.port}, файлы приходят в {self.files.download_dir}")
@@ -80,7 +82,10 @@ class Server:
 
         try:
             while self.running:
-                sock, address = listener.accept()
+                try:
+                    sock, address = listener.accept()
+                except OSError:
+                    break  # слушающий сокет закрыт извне (shutdown/трей)
                 print(f"[server] клиент подключился: {address[0]}")
                 self.connection = Connection(sock)
                 self._serve(self.connection)
@@ -123,6 +128,11 @@ class Server:
                 listener.stop()
         if self.connection:
             self.connection.close()
+        if self.listener:
+            try:
+                self.listener.close()
+            except OSError:
+                pass
         print("[server] остановлен")
 
     # -- перехват ввода ----------------------------------------------------

@@ -28,16 +28,18 @@ def interactive_setup():
                 "       2) клиент — этим ПК управляют\n"
                 "Выбор [1/2]: ", allowed={"1", "2"})
     port = int(_ask("Порт [5555]: ", default="5555"))
+    tray = _ask("Свернуть в трей (спрятать окно консоли, чтобы случайно "
+                "не закрыть)? [Y/n]: ", allowed={"y", "n", ""}, default="y") != "n"
 
     if role == "1":
         side = _ask(f"Где стоит второй ПК {SIDES}: ", allowed=set(SIDES))
         return argparse.Namespace(role="server", port=port, side=side,
                                   sensitivity=1.0, no_clipboard=False,
-                                  download_dir=None)
+                                  download_dir=None, tray=tray)
 
     host = _ask("IP адрес сервера: ")
     return argparse.Namespace(role="client", host=host, port=port,
-                              no_clipboard=False, download_dir=None)
+                              no_clipboard=False, download_dir=None, tray=tray)
 
 
 def parse_args(argv=None):
@@ -55,6 +57,8 @@ def parse_args(argv=None):
     common.add_argument("--download-dir", default=None,
                         help=f"куда складывать принятые файлы "
                              f"(по умолчанию {default_download_dir()})")
+    common.add_argument("--tray", action="store_true",
+                        help="свернуть в трей и спрятать окно консоли")
 
     server = sub.add_parser("server", parents=[common],
                             help="ПК, чьи мышь и клавиатура основные")
