@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller
+build/
+dist/
+*.spec.bak
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Редакторы
+.vscode/
+.idea/
+
+# Файлы, принятые программой во время тестов
+kvm_share/
+Downloads/kvm_share/
