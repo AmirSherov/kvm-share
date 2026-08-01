@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KVM Share — одна мышь и клавиатура на два компьютера</title>
+<meta name="description" content="KVM Share — бесплатная open-source утилита: управление двумя ПК одной мышью и клавиатурой через локальную сеть. Без железа, без облаков, без установки.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ============ RESET & TOKENS ============ */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#070a10; --bg2:#0a0e16; --panel:#0f141f; --panel2:#131a28;
+  --line:#1c2433; --line2:#2a3550;
+  --text:#e9eef7; --muted:#93a0b6; --dim:#5c6980;
+  --amber:#ffb224; --amber-soft:rgba(255,178,36,.12);
+  --teal:#2de0c0; --teal-soft:rgba(45,224,192,.12);
+  --fd:'Unbounded',sans-serif; --fb:'IBM Plex Sans',sans-serif; --fm:'JetBrains Mono',monospace;
+}
+html{scroll-behavior:smooth;scroll-padding-top:92px}
+body{background:var(--bg);color:var(--text);font:400 16px/1.65 var(--fb);overflow-x:hidden;-webkit-font-smoothing:antialiased}
+::selection{background:var(--amber);color:#141005}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit}
+img,svg{display:block}
+::-webkit-scrollbar{width:10px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:#232d42;border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:#31405e}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px;border-radius:4px}
+
+/* ============ BACKGROUND LAYERS ============ */
+.bg-grid{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:linear-gradient(rgba(120,145,190,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(120,145,190,.045) 1px,transparent 1px);
+  background-size:46px 46px;
+  mask-image:radial-gradient(ellipse 90% 70% at 50% 0%,#000 30%,transparent 100%)}
+.bg-glow{position:fixed;z-index:0;pointer-events:none;border-radius:50%;filter:blur(10px)}
+.glow-a{width:62vw;height:62vw;top:-24vw;left:-18vw;background:radial-gradient(closest-side,rgba(255,178,36,.075),transparent 70%)}
+.glow-b{width:58vw;height:58vw;bottom:-26vw;right:-16vw;background:radial-gradient(closest-side,rgba(45,224,192,.07),transparent 70%)}
+.noise{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.05;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E")}
+.progress{position:fixed;top:0;left:0;height:2px;width:100%;background:linear-gradient(90deg,var(--amber),var(--teal));transform:scaleX(0);transform-origin:left;z-index:70}
+
+/* ============ UTILS ============ */
+.wrap{max-width:1180px;margin:0 auto;padding-inline:clamp(18px,4vw,40px);position:relative;z-index:2}
+.mono{font-family:var(--fm)}
+section{padding-block:clamp(72px,9vw,118px);position:relative;z-index:2}
+.sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:clamp(34px,5vw,56px)}
+.sec-label{font:600 .74rem var(--fm);letter-spacing:.18em;text-transform:uppercase;color:var(--amber);display:block;margin-bottom:14px}
+.sec-label.t{color:var(--teal)}
+h2{font:700 clamp(1.55rem,3.1vw,2.55rem)/1.18 var(--fd);letter-spacing:-.01em;max-width:22ch}
+.sec-note{font:500 .72rem var(--fm);letter-spacing:.1em;color:var(--dim);text-transform:uppercase;white-space:nowrap;padding-bottom:6px}
+@media(max-width:760px){.sec-note{display:none}}
+
+/* ============ NAV ============ */
+#nav{position:fixed;top:0;left:0;right:0;z-index:50;transition:background .35s,border-color .35s;border-bottom:1px solid transparent}
+#nav.scrolled{background:rgba(7,10,16,.86);backdrop-filter:blur(12px);border-color:var(--line)}
+.nav-in{max-width:1180px;margin:0 auto;padding:16px clamp(18px,4vw,40px);display:flex;align-items:center;gap:28px}
+.logo{display:flex;align-items:center;gap:2px;font:700 1rem var(--fd);letter-spacing:.02em}
+.logo .lc{color:var(--amber);animation:blink 1.1s steps(2) infinite;margin:0 3px;font-weight:500}
+.logo .ls{color:var(--muted);font-weight:500}
+@keyframes blink{50%{opacity:0}}
+.ver{font:500 .68rem var(--fm);color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 9px;margin-left:10px}
+.nav-links{display:flex;gap:26px;margin-left:auto}
+.nav-links a{font:500 .86rem var(--fb);color:var(--muted);transition:color .25s;position:relative}
+.nav-links a::after{content:'';position:absolute;left:0;bottom:-5px;height:1.5px;width:0;background:var(--amber);transition:width .3s}
+.nav-links a:hover{color:var(--text)}
+.nav-links a:hover::after{width:100%}
+.nav-cta{display:flex;align-items:center;gap:14px;margin-left:auto}
+.nav-links + .nav-cta{margin-left:0}
+.gh-link{font:500 .8rem var(--fm);color:var(--muted);transition:color .25s}
+.gh-link:hover{color:var(--teal)}
+@media(max-width:920px){.nav-links{display:none}}
+
+/* ============ BUTTONS / KBD / CHIPS ============ */
+.btn{display:inline-flex;align-items:center;gap:.6rem;font:600 .95rem var(--fb);padding:.9rem 1.5rem;border-radius:8px;border:1px solid transparent;cursor:pointer;transition:transform .25s,box-shadow .25s,background .25s,border-color .25s,color .25s;will-change:transform}
+.btn-amber{background:var(--amber);color:#171001}
+.btn-amber:hover{transform:translateY(-3px);box-shadow:0 14px 34px -10px rgba(255,178,36,.55)}
+.btn-ghost{border-color:var(--line2);color:var(--text);background:rgba(255,255,255,.02);font:500 .85rem var(--fm)}
+.btn-ghost:hover{border-color:var(--teal);color:var(--teal);background:var(--teal-soft);transform:translateY(-3px)}
+kbd{font:600 .78rem var(--fm);background:#161d2b;border:1px solid var(--line2);border-bottom-width:3px;border-radius:6px;padding:.32rem .58rem;color:#dbe4f3;display:inline-block;transition:transform .12s,border-bottom-width .12s}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chips span{font:500 .72rem var(--fm);letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:7px 14px;transition:border-color .25s,color .25s}
+.chips span:hover{border-color:var(--amber);color:var(--amber)}
+
+/* ============ HERO ============ */
+.hero{padding-top:clamp(120px,15vh,168px);padding-bottom:clamp(50px,6vw,80px)}
+.hero-in{display:grid;grid-template-columns:1.02fr .98fr;gap:clamp(30px,4vw,56px);align-items:center}
+.eyebrow{font:600 .74rem var(--fm);letter-spacing:.16em;text-transform:uppercase;color:var(--teal);margin-bottom:26px;display:block}
+h1{font:800 clamp(2.1rem,4.7vw,4rem)/1.06 var(--fd);text-transform:uppercase;letter-spacing:-.01em}
+h1 .line{display:block;overflow:hidden;padding-bottom:.08em}
+h1 .line-in{display:inline-block;will-change:transform}
+h1 .accent{color:var(--amber)}
+h1 .outline{color:transparent;-webkit-text-stroke:1.5px var(--text)}
+.lead{color:var(--muted);font-size:1.06rem;max-width:52ch;margin:26px 0 34px}
+.lead b{color:var(--text);font-weight:600}
+.cta-row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.hero-meta{display:flex;flex-wrap:wrap;gap:8px 26px;list-style:none;margin-top:38px;font:500 .72rem var(--fm);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.hero-meta b{color:var(--muted);font-weight:600}
+.hero-meta li{position:relative;padding-left:16px}
+.hero-meta li::before{content:'▸';position:absolute;left:0;color:var(--amber)}
+.scroll-hint{margin-top:clamp(36px,5vh,60px);font:500 .7rem var(--fm);letter-spacing:.2em;text-transform:uppercase;color:var(--dim);display:inline-flex;align-items:center;gap:10px}
+.scroll-hint i{display:inline-block;animation:bob 1.6s ease-in-out infinite;color:var(--amber);font-style:normal}
+@keyframes bob{50%{transform:translateY(5px)}}
+
+/* ---- interactive demo ---- */
+.demo{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 18px 0;box-shadow:0 30px 80px -30px rgba(0,0,0,.7);user-select:none}
+.demo-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+.tag{font:600 .64rem var(--fm);letter-spacing:.14em;padding:5px 10px;border-radius:5px;border:1px solid var(--line);color:var(--dim);transition:all .3s}
+.tag-a.on{color:var(--amber);border-color:rgba(255,178,36,.5);background:var(--amber-soft);box-shadow:0 0 14px -4px rgba(255,178,36,.5)}
+.tag-b.on{color:var(--teal);border-color:rgba(45,224,192,.5);background:var(--teal-soft);box-shadow:0 0 14px -4px rgba(45,224,192,.5)}
+.demo-hint{font:500 .64rem var(--fm);letter-spacing:.06em;color:var(--dim);text-align:center;transition:color .3s}
+.stage{position:relative;cursor:none;touch-action:none}
+.monitors{display:flex;gap:7%}
+.monitor{width:46.5%}
+.screen{position:relative;aspect-ratio:16/10;background:#0a0f18;border:1px solid var(--line2);border-radius:8px;overflow:hidden;opacity:.72;transition:opacity .35s,border-color .35s,box-shadow .35s}
+.monitor.active .screen{opacity:1}
+.monitor.pc1.active .screen{border-color:var(--amber);box-shadow:0 0 0 1px rgba(255,178,36,.55),0 0 36px -6px rgba(255,178,36,.4),inset 0 0 26px rgba(255,178,36,.06)}
+.monitor.pc2.active .screen{border-color:var(--teal);box-shadow:0 0 0 1px rgba(45,224,192,.55),0 0 36px -6px rgba(45,224,192,.4),inset 0 0 26px rgba(45,224,192,.06)}
+.stand{width:22%;height:15px;margin:0 auto;background:linear-gradient(180deg,#1b2434,#101724);clip-path:polygon(14% 0,86% 0,100% 100%,0 100%)}
+.base{width:46%;height:5px;margin:0 auto;background:#1b2434;border-radius:3px}
+.scr-bar{display:flex;align-items:center;gap:5px;padding:7px 10px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}
+.scr-bar .d{width:7px;height:7px;border-radius:50%;background:#2a3550}
+.scr-title{font:500 .58rem var(--fm);color:var(--dim);margin-left:6px;letter-spacing:.06em}
+.scr-body{padding:10px 12px;font:500 .62rem/1.85 var(--fm);color:#b9c4d8;white-space:nowrap}
+.scr-body .ln{display:inline-block;width:16px;color:#39445c}
+.scr-body .k{color:var(--amber)} .scr-body .f{color:var(--teal)} .scr-body .s{color:var(--teal);opacity:.75} .scr-body .c,.scr-body .dim{color:#4d5a74}
+.scr-body .p{color:var(--teal)}
+.scr-caret{display:inline-block;width:6px;height:11px;background:var(--teal);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+.scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px)}
+.clip-chip{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:7px;background:#101828;border:1px solid rgba(45,224,192,.45);border-radius:6px;padding:5px 9px;font:500 .58rem var(--fm);color:var(--teal);opacity:0;transform:translateY(6px)}
+.clip-chip i{width:16px;height:12px;border-radius:3px;background:linear-gradient(135deg,var(--teal),#1a6f60)}
+.edge{position:absolute;left:50%;top:0;width:2px;height:calc(100% - 42px);transform:translateX(-50%);background:linear-gradient(180deg,transparent,var(--amber),var(--teal),transparent);opacity:0;box-shadow:0 0 18px 2px rgba(255,190,80,.5);pointer-events:none}
+.vcursor{position:absolute;left:0;top:0;z-index:5;pointer-events:none;filter:drop-shadow(0 3px 8px rgba(0,0,0,.8))}
+.toast{position:absolute;top:10px;right:12px;z-index:6;background:#0d1524;border:1px solid rgba(45,224,192,.5);color:var(--teal);border-radius:7px;padding:7px 12px;font:600 .62rem var(--fm);letter-spacing:.05em;opacity:0;pointer-events:none;box-shadow:0 8px 24px -8px rgba(45,224,192,.35)}
+.ripple{position:absolute;width:16px;height:16px;border:2px solid currentColor;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:4}
+.hud{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;border-top:1px solid var(--line);margin-top:16px;padding:13px 6px;font:500 .68rem var(--fm);letter-spacing:.05em;color:var(--dim)}
+.hud b{color:var(--muted);font-weight:600}
+.hud .a{color:var(--amber)} .hud .b{color:var(--teal)}
+.hud .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--teal);margin-right:6px;animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.hud .rem{color:var(--dim);font-size:.6rem}
+
+/* ============ TICKER ============ */
+.ticker{overflow:hidden;border-block:1px solid var(--line);background:var(--bg2);position:relative;z-index:2}
+.ticker-track{display:flex;width:max-content;animation:tick 30s linear infinite}
+.ticker:hover .ticker-track{animation-play-state:paused}
+.ticker-track span{font:600 .74rem var(--fm);letter-spacing:.22em;text-transform:uppercase;color:var(--muted);padding:15px 0;white-space:nowrap}
+.ticker-track i{color:var(--amber);font-style:normal;padding:15px 26px;font-family:var(--fm)}
+.ticker-track span:nth-child(4n+3){color:var(--teal)}
+@keyframes tick{to{transform:translateX(-50%)}}
+
+/* ============ BENTO ============ */
+.bento{display:grid;grid-template-columns:repeat(12,1fr);gap:15px}
+.cell{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(22px,2.6vw,30px);position:relative;overflow:hidden;transition:transform .35s,border-color .35s,box-shadow .35s}
+.cell:hover{transform:translateY(-4px);border-color:var(--line2);box-shadow:0 22px 50px -24px rgba(0,0,0,.8)}
+.cell::after{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.14),transparent);opacity:0;transition:opacity .35s}
+.cell:hover::after{opacity:1}
+.w3{grid-column:span 3}.w4{grid-column:span 4}.w5{grid-column:span 5}.w7{grid-column:span 7}.w8{grid-column:span 8}.w12{grid-column:span 12}
+.r2{grid-row:span 2}
+.cell-top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.cell-idx{font:700 .68rem var(--fm);color:var(--amber);letter-spacing:.1em}
+.cell h3{font:700 1.08rem var(--fd);letter-spacing:0}
+.cell p{color:var(--muted);font-size:.93rem;max-width:56ch}
+.cell p code{font:600 .8rem var(--fm);color:var(--teal);background:var(--teal-soft);padding:2px 7px;border-radius:5px}
+.mini-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.mini-badges span{font:600 .64rem var(--fm);letter-spacing:.08em;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:5px 10px;text-transform:uppercase}
+
+/* mini dual-screen (cell 01) */
+.mini-stage{position:relative;display:flex;gap:8%;margin-top:24px;background:#0a0f18;border:1px solid var(--line);border-radius:10px;padding:16px}
+.mini-scr{flex:1;aspect-ratio:16/8;border:1px solid var(--line2);border-radius:6px;padding:10px;transition:border-color .3s,box-shadow .3s;background:#0c1220}
+.mini-scr i{display:block;height:5px;border-radius:3px;background:#233050;margin-bottom:7px}
+.mini-scr i:nth-child(1){width:70%}.mini-scr i:nth-child(2){width:45%}.mini-scr i:nth-child(3){width:82%}
+.mini-scr.active{border-color:var(--amber);box-shadow:0 0 18px -6px rgba(255,178,36,.5)}
+.mini-scr.ms-b.active{border-color:var(--teal);box-shadow:0 0 18px -6px rgba(45,224,192,.5)}
+.mini-dot{position:absolute;left:18%;top:38%;width:10px;height:10px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 12px 2px rgba(255,255,255,.55);z-index:3}
+
+/* clipboard flow (cell 02) */
+.clip-flow{display:flex;align-items:stretch;gap:12px;margin-top:22px}
+.node{flex:1;background:#0a0f18;border:1px solid var(--line2);border-radius:8px;padding:12px;font:600 .66rem var(--fm);letter-spacing:.1em;color:var(--dim);transition:border-color .3s,box-shadow .3s}
+.node span{display:block;margin-top:8px;font:500 .72rem var(--fm);color:#4d5a74;letter-spacing:0;transition:color .3s}
+.node.n-a.ping{border-color:var(--amber);box-shadow:0 0 16px -6px rgba(255,178,36,.6)}
+.node.n-b.ping{border-color:var(--teal);box-shadow:0 0 16px -6px rgba(45,224,192,.6)}
+.node.n-b span.on{color:var(--teal)}
+.flow-line{flex:0 0 56px;align-self:center;height:2px;background:var(--line2);position:relative;border-radius:2px}
+.flow-line i{position:absolute;top:50%;left:0;width:8px;height:8px;border-radius:50%;background:var(--teal);transform:translate(-50%,-50%);box-shadow:0 0 10px var(--teal);opacity:0}
+
+/* file drop (cell 03) */
+.file-row{display:flex;align-items:center;gap:10px;margin-top:22px;background:#0a0f18;border:1px solid var(--line2);border-radius:8px;padding:11px 14px;font:500 .76rem var(--fm);color:#b9c4d8}
+.file-row .f-ico{color:var(--amber)}
+.file-row b{margin-left:auto;color:var(--dim);font-weight:500}
+.f-bar{height:5px;background:#141c2c;border-radius:4px;margin-top:12px;overflow:hidden}
+.f-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--amber),var(--teal));border-radius:4px}
+.f-meta{display:flex;justify-content:space-between;margin-top:9px;font:500 .68rem var(--fm);color:var(--dim)}
+.f-meta #fPct{color:var(--teal)}
+.f-key{margin-top:16px;display:flex;align-items:center;gap:6px;font:600 .8rem var(--fm);color:var(--dim)}
+
+/* side pad (cell 04) */
+.dir-pad{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:20px}
+.dir-row{display:flex;align-items:center;gap:8px}
+.dir{width:42px;height:42px;border-radius:8px;border:1px solid var(--line2);background:#101724;color:var(--muted);font:600 1rem var(--fm);cursor:pointer;transition:all .2s}
+.dir:hover{border-color:var(--amber);color:var(--amber);transform:translateY(-2px)}
+.dir.active{background:var(--amber);border-color:var(--amber);color:#171001;box-shadow:0 0 18px -4px rgba(255,178,36,.6)}
+.dir-center{width:64px;height:44px;border:1px dashed var(--line2);border-radius:8px;display:grid;place-items:center;font:600 .62rem var(--fm);color:var(--dim);letter-spacing:.1em}
+.dir-label{margin-top:14px;text-align:center;font:600 .74rem var(--fm);color:var(--teal);letter-spacing:.06em}
+
+/* tray (cell 05) */
+.taskbar{display:flex;align-items:center;gap:8px;margin-top:24px;background:#0a0f18;border:1px solid var(--line2);border-radius:8px;padding:9px 12px}
+.tb-app{width:26px;height:26px;border-radius:6px;background:#141c2c;display:grid;place-items:center;color:var(--dim);font-size:.8rem}
+.tb-kvm{position:relative;background:var(--amber-soft);color:var(--amber);cursor:pointer;transition:box-shadow .3s}
+.tb-kvm:hover{box-shadow:0 0 16px -4px rgba(255,178,36,.7)}
+.tb-dot{position:absolute;top:-2px;right:-2px;width:7px;height:7px;border-radius:50%;background:var(--teal);animation:pulse 1.8s infinite}
+.tb-clock{margin-left:auto;font:500 .7rem var(--fm);color:var(--dim)}
+.tb-tip{margin-top:12px;font:500 .68rem var(--fm);color:var(--dim);opacity:0;transition:opacity .3s}
+.cell:hover .tb-tip{opacity:1}
+
+/* privacy (cell 06) */
+.zero{display:flex;align-items:baseline;gap:12px;margin:14px 0 10px}
+.z-n{font:800 clamp(3rem,5vw,4.4rem)/1 var(--fd);color:var(--teal);text-shadow:0 0 34px rgba(45,224,192,.4)}
+.z-u{font:700 1rem var(--fd);color:var(--muted)}
+.lan-note{font:500 .72rem var(--fm);color:var(--dim);letter-spacing:.08em;margin-top:16px;text-transform:uppercase}
+
+/* hotkeys band */
+.keys{background:linear-gradient(180deg,var(--panel2),var(--panel));display:flex;flex-wrap:wrap;align-items:center;gap:26px 48px}
+.keys-head{display:flex;align-items:center;gap:14px}
+.keys-head h3{font:700 1.08rem var(--fd)}
+.keys-note{font:500 .66rem var(--fm);color:var(--dim);letter-spacing:.1em;text-transform:uppercase}
+.keys-row{display:flex;flex-wrap:wrap;gap:20px 44px;margin-left:auto}
+.key-g{display:flex;align-items:center;gap:16px}
+.key-cap{display:flex;align-items:center;gap:5px;font:600 .85rem var(--fm);color:var(--dim)}
+.key-g p{font-size:.82rem;color:var(--muted);max-width:22ch}
+.key-g:hover kbd{transform:translateY(2px);border-bottom-width:1px;border-color:var(--amber)}
+
+/* ============ HOW ============ */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;position:relative;margin-bottom:clamp(36px,5vw,54px)}
+.steps-line{position:absolute;top:34px;left:2%;right:2%;height:1px;background:linear-gradient(90deg,var(--amber),var(--teal));opacity:.4;z-index:0}
+.step{position:relative;z-index:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px 22px;transition:transform .3s,border-color .3s}
+.step:hover{transform:translateY(-5px);border-color:var(--line2)}
+.step-num{font:800 2.2rem var(--fd);color:transparent;-webkit-text-stroke:1.3px var(--line2);display:block;margin-bottom:14px;transition:all .3s}
+.step:hover .step-num{-webkit-text-stroke-color:var(--amber)}
+.step h4{font:700 .95rem var(--fd);margin-bottom:10px}
+.step p{font-size:.86rem;color:var(--muted)}
+.step code{font:600 .74rem var(--fm);color:var(--teal);background:var(--teal-soft);padding:2px 7px;border-radius:5px;display:inline-block;margin-top:10px}
+.terms{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.term{background:#0a0f18;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.term-bar{display:flex;align-items:center;gap:6px;padding:11px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}
+.term-bar .d{width:9px;height:9px;border-radius:50%;background:#232d42}
+.term-bar .tt{font:600 .7rem var(--fm);letter-spacing:.08em;margin-left:8px;color:var(--dim)}
+.term.ta .tt{color:var(--amber)} .term.tb .tt{color:var(--teal)}
+.term-body{padding:16px 18px;font:500 .8rem/2 var(--fm);min-height:190px}
+.t-cmd{color:var(--amber)}
+.t-out{color:var(--muted)}
+.t-out .ok{color:var(--teal)} .t-out .inf{color:#4d5a74}
+.t-caret{display:inline-block;width:8px;height:14px;background:var(--amber);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+.flags{margin-top:22px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.flag-row{display:grid;grid-template-columns:280px 1fr;gap:18px;padding:13px 20px;border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);transition:background .25s}
+.flag-row:first-child{border-top:0;background:rgba(255,255,255,.02);font:600 .68rem var(--fm);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.flag-row:not(:first-child):hover{background:rgba(255,178,36,.04)}
+.flag-row code{font:600 .8rem var(--fm);color:var(--amber)}
+.flag-row code i{font-style:normal;color:var(--dim)}
+.flags-note{margin-top:16px;font:500 .78rem var(--fm);color:var(--dim)}
+.flags-note b{color:var(--teal);font-weight:600}
+
+/* ============ LIMITS ============ */
+.log{border:1px solid rgba(255,178,36,.28);border-radius:14px;overflow:hidden;background:linear-gradient(180deg,rgba(255,178,36,.05),transparent 26%),var(--panel)}
+.hazard{height:7px;background:repeating-linear-gradient(-45deg,var(--amber) 0 11px,transparent 11px 22px);opacity:.45}
+.log-line{display:flex;gap:16px;padding:19px 24px;border-top:1px solid var(--line);color:var(--muted);font-size:.93rem;align-items:flex-start}
+.log-line:first-of-type{border-top:0}
+.ltag{font:700 .74rem var(--fm);color:var(--amber);white-space:nowrap;padding-top:3px;letter-spacing:.05em}
+.ltag.ok{color:var(--teal)}
+.log-line b{color:var(--text);font-weight:600}
+.log-line code{font:600 .8rem var(--fm);color:var(--teal)}
+
+/* ============ FAQ ============ */
+.faq{max-width:840px}
+.faq-item{border-bottom:1px solid var(--line)}
+.faq-q{width:100%;display:flex;justify-content:space-between;align-items:center;gap:22px;padding:23px 4px;background:none;border:0;color:var(--text);font:600 1.04rem var(--fb);cursor:pointer;text-align:left;transition:color .25s}
+.faq-q:hover{color:var(--amber)}
+.faq-icon{font:400 1.6rem/1 var(--fm);color:var(--amber);flex-shrink:0}
+.faq-a{overflow:hidden}
+.faq-a p{padding:0 4px 24px;color:var(--muted);max-width:68ch;font-size:.94rem}
+.faq-a code{font:600 .8rem var(--fm);color:var(--teal)}
+
+/* ============ DOWNLOAD ============ */
+.dl{position:relative;border:1px solid var(--line2);border-radius:18px;padding:clamp(38px,6vw,74px);overflow:hidden;
+  background:radial-gradient(640px 320px at 85% -10%,rgba(45,224,192,.09),transparent 60%),radial-gradient(640px 320px at 5% 110%,rgba(255,178,36,.09),transparent 60%),var(--panel)}
+.dl-deco{position:absolute;top:22px;right:26px;font:600 .68rem var(--fm);letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+.dl h2{max-width:18ch;margin-bottom:18px}
+.dl h2 em{font-style:normal;color:var(--amber)}
+.dl>p{color:var(--muted);max-width:56ch;margin-bottom:32px;font-size:1.02rem}
+.dl-actions{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:26px}
+.clone{display:flex;align-items:center;gap:14px;background:#0a0f18;border:1px solid var(--line);border-radius:10px;padding:14px 18px;font:500 .84rem var(--fm);max-width:620px;width:100%}
+.clone .dlr{color:var(--teal)}
+.clone .txt{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy{margin-left:auto;flex-shrink:0;background:none;border:1px solid var(--line2);border-radius:6px;color:var(--muted);font:600 .68rem var(--fm);letter-spacing:.08em;padding:7px 12px;cursor:pointer;transition:all .25s;text-transform:uppercase}
+.copy:hover{border-color:var(--teal);color:var(--teal)}
+.copy.copied{border-color:var(--teal);color:var(--teal);background:var(--teal-soft)}
+.dl .chips{margin-top:28px}
+.dl-req{margin-top:14px;font:500 .72rem var(--fm);color:var(--dim)}
+
+/* ============ FOOTER ============ */
+footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-index:2;background:var(--bg2)}
+.foot{display:flex;flex-wrap:wrap;gap:26px 60px;align-items:flex-start}
+.foot-brand p{color:var(--dim);font-size:.86rem;max-width:34ch;margin-top:10px}
+.foot-links{display:flex;gap:26px;margin-left:auto;flex-wrap:wrap}
+.foot-links a{font:500 .8rem var(--fm);color:var(--muted);transition:color .25s}
+.foot-links a:hover{color:var(--amber)}
+.foot-bottom{margin-top:34px;padding-top:22px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px 30px;justify-content:space-between;font:500 .7rem var(--fm);letter-spacing:.08em;color:var(--dim)}
+
+/* ============ RESPONSIVE ============ */
+@media(max-width:1100px){
+  .w7,.w5{grid-column:span 6}.w7{grid-column:span 12;grid-row:span 1}.w4{grid-column:span 6}
+  .keys{grid-column:span 12}
+  .steps{grid-template-columns:1fr 1fr}
+  .steps-line{display:none}
+}
+@media(max-width:1020px){
+  .hero-in{grid-template-columns:1fr}
+  .demo{max-width:640px}
+}
+@media(max-width:900px){.terms{grid-template-columns:1fr}}
+@media(max-width:700px){
+  .w4,.w5,.w7,.w12{grid-column:span 12}
+  .steps{grid-template-columns:1fr}
+  .flag-row{grid-template-columns:1fr;gap:4px}
+  .keys-row{margin-left:0}
+  .hud{justify-content:flex-start}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  .ticker-track{animation:none}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+<div class="bg-grid"></div>
+<div class="bg-glow glow-a"></div>
+<div class="bg-glow glow-b"></div>
+<div class="noise"></div>
+
+<!-- ============ NAV ============ -->
+<header id="nav">
+  <div class="nav-in">
+    <a class="logo" href="#top">KVM<span class="lc">▮</span><span class="ls">SHARE</span></a>
+    <span class="ver">v1.0 · MIT</span>
+    <nav class="nav-links">
+      <a href="#features">Возможности</a>
+      <a href="#how">Как работает</a>
+      <a href="#limits">Ограничения</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="gh-link" href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="btn btn-amber" style="padding:.6rem 1.1rem;font-size:.85rem" href="#download">Скачать</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ============ HERO ============ -->
+<section class="hero" id="top">
+  <div class="wrap hero-in">
+    <div class="hero-copy">
+      <span class="eyebrow">// software kvm · open source · без железа</span>
+      <h1>
+        <span class="line"><span class="line-in">Два компьютера.</span></span>
+        <span class="line"><span class="line-in accent">Одна мышь.</span></span>
+        <span class="line"><span class="line-in outline">Ноль проводов.</span></span>
+      </h1>
+      <p class="lead">KVM Share превращает два ПК в один «виртуальный» рабочий стол: курсор, клавиатура и буфер обмена <b>просто перетекают через край экрана</b> по локальной сети. Без KVM-свитчей, без облаков, без установки — распаковал ZIP и работаешь.</p>
+      <div class="cta-row">
+        <a class="btn btn-amber magnetic" href="https://github.com/AmirSherov/kvm-share/releases" target="_blank" rel="noopener">Скачать ZIP для Windows <span>↓</span></a>
+        <a class="btn btn-ghost" href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">github.com/AmirSherov/kvm-share</a>
+      </div>
+      <ul class="hero-meta">
+        <li><b>Windows 10/11</b> сервер</li>
+        <li><b>LAN</b> wi-fi / ethernet</li>
+        <li><b>1 файл</b> без установки</li>
+        <li><b>0 ₽</b> навсегда, MIT</li>
+      </ul>
+      <div class="scroll-hint">scroll <i>↓</i></div>
+    </div>
+
+    <!-- интерактивная демонстрация -->
+    <div class="demo" id="demo">
+      <div class="demo-top mono">
+        <span class="tag tag-a on" id="tagPc1">PC-1 · SERVER</span>
+        <span class="demo-hint" id="demoHint">подвигайте курсором — он пересечёт границу экранов</span>
+        <span class="tag tag-b" id="tagPc2">PC-2 · CLIENT</span>
+      </div>
+      <div class="stage" id="stage">
+        <div class="monitors">
+          <div class="monitor pc1 active" id="monPc1">
+            <div class="screen">
+              <div class="scr-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="scr-title">main — kvm-share</span></div>
+              <div class="scr-body">
+                <div><span class="ln">1</span><span class="k">fn</span> <span class="f">main</span>() {</div>
+                <div><span class="ln">2</span>&nbsp;&nbsp;<span class="k">let</span> peer = <span class="s">"192.168.1.51"</span>;</div>
+                <div><span class="ln">3</span>&nbsp;&nbsp;input::<span class="f">hook</span>();</div>
+                <div><span class="ln">4</span>&nbsp;&nbsp;<span class="c">// курсор уйдёт за правый край…</span></div>
+                <div><span class="ln">5</span>}</div>
+              </div>
+              <span class="scan"></span>
+            </div>
+            <div class="stand"></div><div class="base"></div>
+          </div>
+          <div class="monitor pc2" id="monPc2">
+            <div class="screen">
+              <div class="scr-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="scr-title">stream-pc — zsh</span></div>
+              <div class="scr-body">
+                <div><span class="p">➜</span> ffmpeg -i capture.mkv</div>
+                <div class="dim">encoding… 4k60 ✓</div>
+                <div><span class="p">➜</span> <span class="scr-caret"></span></div>
+              </div>
+              <div class="clip-chip" id="clipChip"><i></i>screenshot.png <b>⎘</b></div>
+              <span class="scan"></span>
+            </div>
+            <div class="stand"></div><div class="base"></div>
+          </div>
+        </div>
+        <div class="edge" id="edge"></div>
+        <div class="vcursor" id="vcursor">
+          <svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 2 L19 10 L12.6 11.4 L16.1 18 L13.3 19.4 L9.9 12.9 L5 17.2 Z" fill="#fff" stroke="#0a0e16" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="toast" id="toast">⎘ буфер обмена → PC-2</div>
+      </div>
+      <div class="hud">
+        <span><i class="dot"></i>link <b>192.168.1.50:5555</b></span>
+        <span id="hudActive">input ▸ <b class="a">PC-1</b></span>
+        <span>lat <b id="lat">0.42</b> ms</span>
+        <span>switches <b id="swCount">000</b></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TICKER ============ -->
+<div class="ticker" aria-hidden="true">
+  <div class="ticker-track" id="tickerTrack">
+    <span>без аппаратного kvm</span><i>//</i>
+    <span>один exe · без установки</span><i>//</i>
+    <span>clipboard sync: текст + изображения</span><i>//</i>
+    <span>file drop · ctrl+alt+s</span><i>//</i>
+    <span>tcp/ip · порт 5555</span><i>//</i>
+    <span>open source · mit license</span><i>//</i>
+    <span>low latency</span><i>//</i>
+    <span>0 байт уходит в интернет</span><i>//</i>
+  </div>
+</div>
+
+<!-- ============ FEATURES ============ -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <div>
+        <span class="sec-label">// возможности</span>
+        <h2>Всё, что умеет аппаратный KVM. Кроме цены и проводов.</h2>
+      </div>
+      <span class="sec-note">software-kvm · tcp/ip · lan only</span>
+    </div>
+
+    <div class="bento" data-reveal-group>
+      <!-- 01 -->
+      <div class="cell w7 r2">
+        <div class="cell-top"><span class="cell-idx">01</span><h3>Единый ввод</h3></div>
+        <p>Подведите курсор к краю экрана — и управление <b style="color:var(--text)">мгновенно окажется на втором ПК</b>: движения, клики, скролл и клавиши. Дойдите до противоположного края — и оно вернётся обратно. Ощущается как один рабочий стол, растянутый на две разные машины.</p>
+        <div class="mini-stage">
+          <div class="mini-scr ms-a active" id="msA"><i></i><i></i><i></i></div>
+          <div class="mini-scr ms-b" id="msB"><i></i><i></i><i></i></div>
+          <div class="mini-dot" id="miniDot"></div>
+        </div>
+        <div class="mini-badges"><span>clicks</span><span>scroll</span><span>keystrokes</span><span>авто-возврат</span><span>разные разрешения</span></div>
+      </div>
+
+      <!-- 02 -->
+      <div class="cell w5">
+        <div class="cell-top"><span class="cell-idx">02</span><h3>Clipboard Sync</h3></div>
+        <p>Скопировали на одном — вставили на другом. Текст и изображения, в обе стороны, автоматически — без единой кнопки.</p>
+        <div class="clip-flow">
+          <div class="node n-a" id="clipA">PC-1<span>const fix = true;</span></div>
+          <div class="flow-line"><i id="flowDot"></i></div>
+          <div class="node n-b" id="clipB">PC-2<span id="clipCodeB">const fix = true;</span></div>
+        </div>
+      </div>
+
+      <!-- 03 -->
+      <div class="cell w5">
+        <div class="cell-top"><span class="cell-idx">03</span><h3>File Drop</h3></div>
+        <p>Целые файлы и папки — копипастом. Потоковая передача чанками: размер не ограничен, управление не блокируется.</p>
+        <div class="file-row"><span class="f-ico">▣</span> build_release.zip <b>214 MB</b></div>
+        <div class="f-bar"><i id="fFill"></i></div>
+        <div class="f-meta mono"><span id="fPct">0%</span><span>→ PC-2 · Downloads\kvm_share</span></div>
+        <div class="f-key"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>&nbsp;<span style="font:500 .72rem var(--fb);color:var(--dim)">— отправить</span></div>
+      </div>
+
+      <!-- 04 -->
+      <div class="cell w4">
+        <div class="cell-top"><span class="cell-idx">04</span><h3>Раскладка экранов</h3></div>
+        <p>Второй ПК слева, справа, сверху или снизу — один флаг <code>--side</code>. Координаты сами подстроятся под любое разрешение.</p>
+        <div class="dir-pad">
+          <button class="dir d-top" data-dir="top" aria-label="сверху">↑</button>
+          <div class="dir-row">
+            <button class="dir d-left" data-dir="left" aria-label="слева">←</button>
+            <div class="dir-center" id="dirCenter">PC-2</div>
+            <button class="dir d-right active" data-dir="right" aria-label="справа">→</button>
+          </div>
+          <button class="dir d-bottom" data-dir="bottom" aria-label="снизу">↓</button>
+        </div>
+        <div class="dir-label" id="dirLabel">--side right</div>
+      </div>
+
+      <!-- 05 -->
+      <div class="cell w4">
+        <div class="cell-top"><span class="cell-idx">05</span><h3>Трей-режим</h3></div>
+        <p>Сверните в трей — консоль отсоединяется, и программу уже не убить случайным Alt+F4. Лог — по клику с иконки.</p>
+        <div class="taskbar">
+          <span class="tb-app">▤</span><span class="tb-app">♫</span>
+          <span class="tb-app tb-kvm">⇄<i class="tb-dot"></i></span>
+          <span class="tb-clock">18:42</span>
+        </div>
+        <div class="tb-tip">kvm share · server · side right · :5555 · показать консоль / выход</div>
+      </div>
+
+      <!-- 06 -->
+      <div class="cell w4">
+        <div class="cell-top"><span class="cell-idx">06</span><h3>Приватность</h3></div>
+        <div class="zero"><span class="z-n">0</span><span class="z-u">байт</span></div>
+        <p>уходит в интернет. Ввод, буфер и файлы летают напрямую между вашими ПК — только локальная сеть.</p>
+        <div class="lan-note">100% трафика — внутри вашей LAN</div>
+      </div>
+
+      <!-- 07 hotkeys -->
+      <div class="cell keys w12">
+        <div class="keys-head"><span class="cell-idx">07</span><h3>Горячие клавиши</h3><span class="keys-note">перехватываются сервером</span></div>
+        <div class="keys-row">
+          <div class="key-g"><div class="key-cap"><kbd>F9</kbd></div><p>Ручное переключение между ПК</p></div>
+          <div class="key-g"><div class="key-cap"><kbd>Ctrl</kbd><i>+</i><kbd>Alt</kbd><i>+</i><kbd>S</kbd></div><p>Отправить скопированные файлы на второй ПК</p></div>
+          <div class="key-g"><div class="key-cap"><kbd>Ctrl</kbd><i>+</i><kbd>Alt</kbd><i>+</i><kbd>Q</kbd></div><p>Аварийный выход — мгновенно вернуть управление</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW ============ -->
+<section id="how" style="background:var(--bg2);border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <div>
+        <span class="sec-label t">// как это работает</span>
+        <h2>От ZIP-архива до общего рабочего стола — 30 секунд</h2>
+      </div>
+      <span class="sec-note">client-server · tcp 5555</span>
+    </div>
+
+    <div class="steps" data-reveal-group>
+      <div class="steps-line" id="stepsLine"></div>
+      <div class="step"><span class="step-num">01</span><h4>Распакуйте ZIP</h4><p>Скачайте архив с GitHub Releases и распакуйте на оба компьютера. Установщика нет — и это фича, а не баг.</p></div>
+      <div class="step"><span class="step-num">02</span><h4>Запустите сервер</h4><p>На главном ПК — том, чья мышь главная. Укажите сторону, где физически стоит второй монитор.</p><code>kvm.exe server --side right</code></div>
+      <div class="step"><span class="step-num">03</span><h4>Подключите клиент</h4><p>На втором ПК — укажите локальный IP сервера из вашей сети.</p><code>kvm.exe client --host 192.168.1.50</code></div>
+      <div class="step"><span class="step-num">04</span><h4>Пересекайте границу</h4><p>Ведите курсор к краю экрана — управление перетечёт на второй ПК. К противоположному краю — вернётся само.</p></div>
+    </div>
+
+    <div class="terms" data-reveal>
+      <div class="term ta" id="termA">
+        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="tt">PC-1 · cmd — server</span></div>
+        <div class="term-body">
+          <div class="t-line t-cmd">> kvm.exe server --side right</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> kvm share v1.0 · server mode</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> second display: RIGHT</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> clipboard sync: ON</div>
+          <div class="t-line t-out"><span class="ok">[✓]</span> listening on 0.0.0.0:5555 <span class="t-caret"></span></div>
+        </div>
+      </div>
+      <div class="term tb" id="termB">
+        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="tt">PC-2 · bash — client</span></div>
+        <div class="term-body">
+          <div class="t-line t-cmd">> kvm.exe client --host 192.168.1.50</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> kvm share v1.0 · client mode</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> clipboard sync: ON</div>
+          <div class="t-line t-out"><span class="ok">[✓]</span> connected to 192.168.1.50:5555</div>
+          <div class="t-line t-out"><span class="ok">[✓]</span> input capture active <span class="t-caret"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flags" data-reveal>
+      <div class="flag-row"><span>флаг</span><span>описание</span></div>
+      <div class="flag-row"><code>--side <i>left|right|top|bottom</i></code><span>Где физически стоит второй ПК (только для server)</span></div>
+      <div class="flag-row"><code>--host <i>&lt;IP&gt;</i></code><span>Адрес сервера в локальной сети (только для client)</span></div>
+      <div class="flag-row"><code>--port <i>5555</i></code><span>TCP-порт для соединения</span></div>
+      <div class="flag-row"><code>--sensitivity <i>1.0</i></code><span>Множитель скорости курсора на удалённом ПК (server)</span></div>
+      <div class="flag-row"><code>--no-clipboard</code><span>Отключить синхронизацию буфера обмена</span></div>
+      <div class="flag-row"><code>--download-dir <i>PATH</i></code><span>Куда сохранять принятые файлы (по умолчанию Downloads\kvm_share)</span></div>
+      <div class="flag-row"><code>--tray</code><span>Свернуть окно консоли в трей сразу при запуске</span></div>
+    </div>
+    <p class="flags-note" data-reveal>Лень запоминать флаги? Запустите <b>kvm.exe</b> без аргументов — интерактивный мастер сам спросит роль, порт и сторону.</p>
+  </div>
+</section>
+
+<!-- ============ LIMITS ============ -->
+<section id="limits">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <div>
+        <span class="sec-label">// ограничения</span>
+        <h2>Честно — без маркетинга</h2>
+      </div>
+      <span class="sec-note">readme.md · as is</span>
+    </div>
+    <div class="log" data-reveal-group>
+      <div class="hazard"></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Сервер — только Windows.</b> Перехват ввода идёт через низкоуровневые хуки <code>SetWindowsHookEx</code> — это API Windows. Роль клиента менее требовательна и может работать на других ОС.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Трафик не шифруется.</b> Продукт рассчитан на доверенную локальную сеть — дом или офис. Для передачи через интернет он не предназначен.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Один порт.</b> На компьютере-сервере нужно разрешить TCP <code>5555</code> (или свой <code>--port</code>) в брандмауэре.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Ложные срабатывания антивируса.</b> Перехват ввода + передача файлов по сети похожи по сигнатурам на троян. Код открыт — добавьте папку программы в исключения или соберите exe из исходников.</span></div>
+      <div class="log-line"><span class="ltag ok">[ ok ]</span><span><b>На этом условия заканчиваются.</b> Всё остальное — распаковали и работает.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section id="faq" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <div>
+        <span class="sec-label t">// faq</span>
+        <h2>Вопросы, которые задают в issues</h2>
+      </div>
+    </div>
+    <div class="faq" data-reveal>
+      <div class="faq-item">
+        <button class="faq-q">Это действительно бесплатно?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Да. KVM Share — open-source проект под лицензией MIT. Готовые сборки лежат на GitHub Releases, исходники там же. Никаких подписок, аккаунтов и «pro-версий» — всё и сразу.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Почему Windows Defender ругается на kvm.exe?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Программа перехватывает ввод на системном уровне и передаёт файлы по сети — по паттернам поведения это похоже на троян, поэтому антивирусы иногда перестраховываются. Это ложное срабатывание: код открыт и его можно прочитать. Решение — добавить папку программы в исключения антивируса или собрать exe самостоятельно через <code>build.bat</code> (PyInstaller).</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Чем это отличается от Mouse without Borders или Synergy?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Ничего не нужно платить и нигде не нужно регистрироваться. Один exe без установки: распаковали, запустили — и всё работает полностью офлайн, в вашей локальной сети, без сторонних серверов и облаков.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Какие ОС поддерживаются?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Роль сервера (ПК, чья мышь и клавиатура главные) — только Windows: нужны низкоуровневые хуки ввода. Роль клиента (ПК, которым управляют) менее требовательна к ОС и может работать на других системах — с частичной поддержкой.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Можно ли использовать через интернет?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Нет, это небезопасно: трафик не шифруется. KVM Share создан для доверенной локальной сети — дома или в офисе. Два ПК за одним столом, соединённые Wi-Fi или Ethernet, — его естественная среда.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Как передать файлы и папки?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Скопируйте файл или папку в проводнике (<code>Ctrl+C</code>) и нажмите <code>Ctrl+Alt+S</code> — они появятся в <code>Downloads\kvm_share</code> на втором ПК. Структура вложенных папок сохраняется, передача идёт потоково, поэтому размер практически не ограничен, а управление мышью не блокируется.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DOWNLOAD ============ -->
+<section id="download" style="padding-top:0">
+  <div class="wrap">
+    <div class="dl" data-reveal>
+      <span class="dl-deco">v1.0 · mit license · ~onedir zip</span>
+      <span class="sec-label">// скачать</span>
+      <h2>Уберите вторую мышь <em>со стола.</em></h2>
+      <p>Скачайте ZIP, распакуйте на оба ПК — и курсор уже течёт через границу. Бесплатно, навсегда, с открытым исходным кодом.</p>
+      <div class="dl-actions">
+        <a class="btn btn-amber magnetic" href="https://github.com/AmirSherov/kvm-share/releases" target="_blank" rel="noopener">Скачать с GitHub Releases ↓</a>
+        <a class="btn btn-ghost" href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">Исходный код · MIT ↗</a>
+      </div>
+      <div class="clone">
+        <span class="dlr">$</span>
+        <span class="txt">git clone https://github.com/AmirSherov/kvm-share</span>
+        <button class="copy" data-copy="git clone https://github.com/AmirSherov/kvm-share" data-label="copy">copy</button>
+      </div>
+      <div class="chips">
+        <span>Windows 10/11 — server</span>
+        <span>другие ОС — client*</span>
+        <span>wi-fi / ethernet lan</span>
+        <span>tcp-порт 5555</span>
+        <span>python 3 + pyinstaller — сборка из исходников</span>
+      </div>
+      <p class="dl-req">* клиент на других ОС поддерживается частично; сервер требует Windows из-за хуков ввода.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- ============ FOOTER ============ -->
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-brand">
+        <a class="logo" href="#top">KVM<span class="lc">▮</span><span class="ls">SHARE</span></a>
+        <p>Software-KVM для тех, кто хочет два ПК без лишнего железа. Одна мышь, одна клавиатура, одна локальная сеть.</p>
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/AmirSherov/kvm-share/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/AmirSherov/kvm-share/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener">MIT License</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 KVM SHARE · AMIRSHEROV/KVM-SHARE</span>
+      <span>БЕЗ ОБЛАКОВ · БЕЗ ТРЕКЕРОВ · БЕЗ ПРОВОДОВ</span>
+    </div>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+gsap.registerPlugin(ScrollTrigger);
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- progress bar / nav ---------- */
+gsap.to('#progress',{scaleX:1,ease:'none',scrollTrigger:{start:0,end:'max',scrub:.3}});
+addEventListener('scroll',()=> $('#nav').classList.toggle('scrolled', scrollY>24), {passive:true});
+
+/* ---------- ticker: duplicate content ---------- */
+const tt = $('#tickerTrack'); tt.innerHTML += tt.innerHTML;
+
+/* ---------- scroll reveals ---------- */
+if(!reduced){
+  $$('[data-reveal]').forEach(el=>{
+    gsap.from(el,{y:36,opacity:0,duration:.9,ease:'power3.out',scrollTrigger:{trigger:el,start:'top 88%'}});
+  });
+  $$('[data-reveal-group]').forEach(g=>{
+    gsap.from(g.children,{y:32,opacity:0,duration:.7,stagger:.09,ease:'power3.out',scrollTrigger:{trigger:g,start:'top 86%'}});
+  });
+  gsap.from('#stepsLine',{scaleX:0,transformOrigin:'left center',duration:1.4,ease:'power2.out',scrollTrigger:{trigger:'.steps',start:'top 82%'}});
+}
+
+/* ---------- hero intro ---------- */
+if(!reduced){
+  gsap.timeline({defaults:{ease:'power3.out'}})
+    .from('#nav',{y:-64,opacity:0,duration:.7})
+    .from('.eyebrow',{y:20,opacity:0},'-=.35')
+    .from('.line-in',{yPercent:112,duration:.95,stagger:.13},'-=.45')
+    .from('.lead',{y:24,opacity:0},'-=.55')
+    .from('.cta-row > *',{y:20,opacity:0,stagger:.1},'-=.55')
+    .from('.hero-meta li',{y:14,opacity:0,stagger:.07},'-=.45')
+    .from('.scroll-hint',{opacity:0},'-=.3')
+    .from('#demo',{y:44,opacity:0,scale:.965,duration:1.1},'-=1')
+    .from('.hud > span',{opacity:0,stagger:.08},'-=.6');
+}
+
+/* ================================================================
+   INTERACTIVE KVM DEMO
+================================================================ */
+const stage = $('#stage'), vc = $('#vcursor');
+const G = {w:0,h:0,s1:null,s2:null};
+let proxy = {x:20,y:40}, zone = 'pc1', sw = 0, latVal = .42, attract = null;
+
+function cacheGeo(){
+  const sr = stage.getBoundingClientRect();
+  G.w = sr.width; G.h = sr.height;
+  [['s1','#monPc1 .screen'],['s2','#monPc2 .screen']].forEach(([k,sel])=>{
+    const r = $(sel).getBoundingClientRect();
+    G[k] = {x:(r.left-sr.left)/sr.width*100, y:(r.top-sr.top)/sr.height*100,
+            w:r.width/sr.width*100, h:r.height/sr.height*100};
+  });
+}
+const inRect = (p,r,pad=2)=> p.x>r.x-pad && p.x<r.x+r.w+pad && p.y>r.y-pad && p.y<r.y+r.h+pad;
+
+function render(){
+  gsap.set(vc,{x:proxy.x/100*G.w-10, y:proxy.y/100*G.h-8});
+  let z = zone;
+  if(inRect(proxy,G.s1)) z='pc1'; else if(inRect(proxy,G.s2)) z='pc2';
+  if(z!==zone) setZone(z);
+}
+function setZone(z){
+  zone = z;
+  $('#monPc1').classList.toggle('active',z==='pc1');
+  $('#monPc2').classList.toggle('active',z==='pc2');
+  $('#tagPc1').classList.toggle('on',z==='pc1');
+  $('#tagPc2').classList.toggle('on',z==='pc2');
+  $('#hudActive').innerHTML = z==='pc1'
+    ? 'input ▸ <b class="a">PC-1</b>'
+    : 'input ▸ <b class="b">PC-2</b> <span class="rem">· remote</span>';
+  sw++; $('#swCount').textContent = String(sw).padStart(3,'0');
+  latVal = 2.4;
+  $('#demoHint').textContent = z==='pc1'
+    ? 'ведите курсор к правому краю — он перетечёт на PC-2'
+    : 'управление на PC-2 — к левому краю, и оно вернётся';
+  if(!reduced){
+    gsap.fromTo('#edge',{opacity:1,scaleY:.5},{opacity:0,scaleY:1,duration:.8,ease:'power2.out'});
+    if(z==='pc2'){
+      gsap.killTweensOf('#toast');
+      gsap.fromTo('#toast',{y:10,opacity:0},{y:0,opacity:1,duration:.35,ease:'power3.out'});
+      gsap.to('#toast',{opacity:0,delay:1.6,duration:.4});
+      gsap.to('#clipChip',{opacity:1,y:0,duration:.4,ease:'power3.out'});
+    } else {
+      gsap.to('#clipChip',{opacity:0,y:6,duration:.3});
+    }
+  }
+}
+function ripple(){
+  const r = document.createElement('div');
+  r.className = 'ripple';
+  r.style.left = proxy.x/100*G.w+'px';
+  r.style.top  = proxy.y/100*G.h+'px';
+  r.style.color = zone==='pc1' ? 'var(--amber)' : 'var(--teal)';
+  stage.appendChild(r);
+  gsap.fromTo(r,{scale:.4,opacity:.9},{scale:3.4,opacity:0,duration:.6,ease:'power2.out',onComplete:()=>r.remove()});
+}
+function punch(){ gsap.fromTo(vc,{scale:1},{scale:.72,duration:.09,yoyo:true,repeat:1,ease:'power2.in'}); }
+
+/* attract mode — «рекламный» пролёт курсора */
+function buildAttract(){
+  if(attract) attract.kill();
+  const P=(r,fx,fy)=>({x:r.x+r.w*fx, y:r.y+r.h*fy});
+  const s1=G.s1, s2=G.s2;
+  attract = gsap.timeline({repeat:-1,defaults:{ease:'power2.inOut'}})
+    .to(proxy,{...P(s1,.3,.4), duration:1, onUpdate:render},'+=.5')
+    .to(proxy,{...P(s1,.55,.52),duration:.8, onUpdate:render})
+    .to(proxy,{...P(s1,.86,.56),duration:.7, onUpdate:render})
+    .to(proxy,{...P(s2,.16,.56),duration:.42,onUpdate:render})
+    .to(proxy,{...P(s2,.55,.44),duration:.9, onUpdate:render})
+    .add(()=>{ripple();punch();})
+    .to(proxy,{...P(s2,.72,.62),duration:.7, onUpdate:render},'+=.25')
+    .to(proxy,{...P(s2,.4,.7), duration:.7, onUpdate:render})
+    .to(proxy,{...P(s2,.12,.5), duration:.6, onUpdate:render},'+=.3')
+    .to(proxy,{...P(s1,.84,.5), duration:.42,onUpdate:render})
+    .to(proxy,{...P(s1,.45,.44),duration:.9, onUpdate:render})
+    .to(proxy,{...P(s1,.3,.5), duration:.6, onUpdate:render},'+=.9');
+}
+
+cacheGeo();
+proxy = {x:G.s1.x+G.s1.w*.35, y:G.s1.y+G.s1.h*.5};
+render();
+if(!reduced) buildAttract();
+
+/* ручное управление */
+stage.addEventListener('pointermove', e=>{
+  const r = stage.getBoundingClientRect();
+  const tx = Math.min(98,Math.max(2,(e.clientX-r.left)/r.width*100));
+  const ty = Math.min(88,Math.max(6,(e.clientY-r.top)/r.height*100));
+  gsap.to(proxy,{x:tx,y:ty,duration:.18,overwrite:'auto',ease:'power3.out',onUpdate:render});
+});
+stage.addEventListener('pointerenter', ()=>{ if(attract) attract.pause(); });
+stage.addEventListener('pointerleave', ()=>{ if(!reduced) buildAttract(); });
+stage.addEventListener('pointerdown',  ()=>{ ripple(); punch(); });
+
+addEventListener('resize', ()=>{
+  cacheGeo(); render();
+  if(!reduced && (!attract || !attract.paused())) buildAttract();
+});
+
+/* latency ticker */
+setInterval(()=>{
+  latVal += (0.42-latVal)*.28 + Math.random()*.05;
+  $('#lat').textContent = latVal.toFixed(2);
+},520);
+
+/* ================================================================
+   BENTO MINI-DEMOS
+================================================================ */
+if(!reduced){
+  /* 01 — mini dual screen */
+  const miniSet = z=>{ $('#msA').classList.toggle('active',z==='a'); $('#msB').classList.toggle('active',z==='b'); };
+  gsap.timeline({repeat:-1,defaults:{ease:'power2.inOut'}})
+    .to('#miniDot',{left:'80%',duration:1.2},'+=.6')
+    .call(()=>miniSet('b'))
+    .to('#miniDot',{top:'64%',duration:.7})
+    .to('#miniDot',{left:'64%',duration:.6})
+    .to('#miniDot',{left:'18%',duration:1.1})
+    .call(()=>miniSet('a'))
+    .to('#miniDot',{top:'36%',duration:.6},'+=.4');
+
+  /* 02 — clipboard flow */
+  const ping = el=>{ el.classList.add('ping'); gsap.delayedCall(.5,()=>el.classList.remove('ping')); };
+  gsap.timeline({repeat:-1})
+    .call(()=>ping($('#clipA')))
+    .fromTo('#flowDot',{left:'0%',opacity:1},{left:'100%',duration:.9,ease:'power2.inOut'},'+=.2')
+    .call(()=>{ ping($('#clipB')); $('#clipCodeB').classList.add('on'); })
+    .to('#flowDot',{opacity:0,duration:.2},'+=.25')
+    .call(()=>$('#clipCodeB').classList.remove('on'),null,'+=1.3')
+    .set('#flowDot',{left:'0%'});
+
+  /* 03 — file progress */
+  const fp={p:0}, fFill=$('#fFill'), fPct=$('#fPct');
+  gsap.timeline({repeat:-1})
+    .to(fp,{p:100,duration:2.4,ease:'power1.inOut',onUpdate:()=>{
+      fFill.style.width=fp.p+'%'; fPct.textContent=Math.round(fp.p)+'%';
+    }})
+    .to({},{duration:1})
+    .call(()=>{ fp.p=0; fFill.style.width='0%'; fPct.textContent='0%'; })
+    .to({},{duration:.4});
+}
+
+/* 04 — side pad */
+$$('.dir').forEach(b=>b.addEventListener('click',()=>{
+  $$('.dir').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');
+  $('#dirLabel').textContent = '--side '+b.dataset.dir;
+  if(!reduced) gsap.fromTo('#dirCenter',{scale:.88},{scale:1,duration:.35,ease:'back.out(3)'});
+}));
+
+/* ================================================================
+   TERMINALS — typing effect
+================================================================ */
+if(!reduced){
+  $$('.t-cmd').forEach(c=>{ c.dataset.cmd = c.textContent.replace(/^>\s*/,''); c.textContent='>'; });
+  gsap.set('.t-out',{opacity:0,x:-8});
+}
+function runTerm(term){
+  const tl = gsap.timeline();
+  [...term.querySelectorAll('.t-line')].forEach(el=>{
+    if(el.classList.contains('t-cmd')){
+      const txt = el.dataset.cmd;
+      tl.to({n:0},{n:txt.length,duration:txt.length*.04,ease:'none',
+        onUpdate:function(){ el.textContent = '> '+txt.slice(0,Math.round(this.targets()[0].n))+'▌'; },
+        onComplete:()=>{ el.textContent = '> '+txt; }
+      },'+=.25');
+    } else {
+      tl.to(el,{opacity:1,x:0,duration:.28},'+=.06');
+    }
+  });
+  return tl;
+}
+ScrollTrigger.create({
+  trigger:'.terms', start:'top 82%', once:true,
+  onEnter:()=>{
+    if(reduced){
+      $$('.t-out').forEach(o=>gsap.set(o,{opacity:1,x:0}));
+      $$('.t-cmd').forEach(c=>c.textContent='> '+c.dataset.cmd);
+      return;
+    }
+    gsap.timeline().add(runTerm($('#termA'))).add(runTerm($('#termB')),'-=1.1');
+  }
+});
+
+/* ================================================================
+   FAQ
+================================================================ */
+$$('.faq-item').forEach(item=>{
+  const btn=item.querySelector('.faq-q'), panel=item.querySelector('.faq-a'), icon=item.querySelector('.faq-icon');
+  if(!reduced) gsap.set(panel,{height:0,opacity:0});
+  btn.addEventListener('click',()=>{
+    const open=item.classList.toggle('open');
+    gsap.to(panel,{height:open?'auto':0,opacity:open?1:0,duration:.45,ease:'power3.inOut'});
+    gsap.to(icon,{rotation:open?45:0,duration:.3,ease:'power2.out'});
+  });
+});
+/* первый вопрос открыт */
+(()=>{ const f=$('.faq-item'); if(!f) return;
+  f.classList.add('open');
+  gsap.set(f.querySelector('.faq-a'),{height:'auto',opacity:1});
+  gsap.set(f.querySelector('.faq-icon'),{rotation:45});
+})();
+
+/* ================================================================
+   COPY / MAGNETIC
+================================================================ */
+$$('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{
+  try{ await navigator.clipboard.writeText(b.dataset.copy); }catch(e){}
+  const old=b.dataset.label||b.textContent;
+  b.textContent='✓ скопировано'; b.classList.add('copied');
+  setTimeout(()=>{ b.textContent=old; b.classList.remove('copied'); },1400);
+}));
+if(!reduced){
+  $$('.magnetic').forEach(btn=>{
+    btn.addEventListener('pointermove',e=>{
+      const r=btn.getBoundingClientRect();
+      gsap.to(btn,{x:(e.clientX-r.left-r.width/2)*.22,y:(e.clientY-r.top-r.height/2)*.32,duration:.3});
+    });
+    btn.addEventListener('pointerleave',()=>gsap.to(btn,{x:0,y:0,duration:.5,ease:'elastic.out(1,.4)'}));
+  });
+}
+</script>
+</body>
+</html>
