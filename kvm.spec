@@ -1,5 +1,11 @@
-# PyInstaller spec: собирает всё в один kvm.exe
-# Сборка:  pyinstaller kvm.spec --noconfirm
+# PyInstaller spec: onedir-сборка (папка kvm\ с kvm.exe и зависимостями).
+#
+# Режим onedir выбран намеренно вместо onefile: onefile-стаб при запуске
+# распаковывает себя во временную папку — этот паттерн ML-эвристики
+# антивирусов принимают за поведение малвари. У onedir такого нет, и
+# ложных срабатываний Windows Defender заметно меньше.
+#
+# Сборка:  pyinstaller kvm.spec --noconfirm  ->  dist\kvm\kvm.exe
 
 block_cipher = None
 
@@ -35,16 +41,23 @@ pyz = PYZ(analysis.pure, analysis.zipped_data, cipher=block_cipher)
 exe = EXE(
     pyz,
     analysis.scripts,
-    analysis.binaries,
-    analysis.zipfiles,
-    analysis.datas,
+    [],
+    exclude_binaries=True,   # onedir: бинарники кладём рядом, не внутрь exe
     name="kvm",
     debug=False,
     strip=False,
-    # UPX-сжатие — частый триггер ложных срабатываний антивирусов
-    # (тем же приёмом маскируется реальная малварь), поэтому отключено.
-    upx=False,
-    console=True,          # нужна консоль: программа печатает статус
+    upx=False,               # UPX — частый триггер ложных срабатываний AV
+    console=True,            # нужна консоль: программа печатает статус
     disable_windowed_traceback=False,
     icon="assets/icon.ico",
+)
+
+coll = COLLECT(
+    exe,
+    analysis.binaries,
+    analysis.zipfiles,
+    analysis.datas,
+    strip=False,
+    upx=False,
+    name="kvm",
 )
