@@ -41,7 +41,10 @@ exe = EXE(
     name="kvm",
     debug=False,
     strip=False,
-    upx=True,
+    # UPX-сжатие — частый триггер ложных срабатываний антивирусов
+    # (тем же приёмом маскируется реальная малварь), поэтому отключено.
+    upx=False,
     console=True,          # нужна консоль: программа печатает статус
     disable_windowed_traceback=False,
+    icon="assets/icon.ico",
 )
