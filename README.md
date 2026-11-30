@@ -1,6 +1,6 @@
 # KVM Share
 
-![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6?logo=windows)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue?logo=python)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Release](https://img.shields.io/github/v/release/AmirSherov/kvm-share)
@@ -39,6 +39,10 @@
    (укажите реальный IP-адрес первого компьютера в локальной сети)
 4. Подведите курсор к нужному краю экрана — управление переключится на второй ПК.
 
+Главный ПК может быть и на **Linux** (Hyprland/Wayland, например CachyOS) —
+см. [Сервер на Linux](#сервер-на-linux). Windows-клиент подключается к нему
+точно так же, без каких-либо изменений.
+
 Без аргументов программа сама спросит роль, порт и сторону — просто запустите
 `kvm.exe` двойным кликом.
 
@@ -64,6 +68,80 @@ kvm.exe client --host 192.168.1.50 --tray
 клик) программа сама предложит свернуться в трей.
 
 Лог лежит в `%LOCALAPPDATA%\kvm-share\kvm.log`.
+
+## Сервер на Linux
+
+Главный ПК (сервер) может работать на Linux с **Hyprland** (Wayland) —
+проверено на CachyOS. Клиент при этом остаётся на Windows и подключается
+обычным образом: `kvm.exe client --host <IP линукс-машины>`. Протокол
+единый, поэтому подходят и старые сборки клиента.
+
+### Установка
+
+```bash
+# системные пакеты (Arch/CachyOS)
+sudo pacman -S wl-clipboard python gcc linux-headers   # gcc/headers — для сборки evdev
+
+git clone https://github.com/AmirSherov/kvm-share.git
+cd kvm-share
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+.venv/bin/python kvm.py server --side right
+```
+
+### Как это работает на Linux
+
+- Физические мышь и клавиатура захватываются через **evdev** (`EVIOCGRAB`) —
+  композитор перестаёт получать их события.
+- Пока управление локально, события пробрасываются в виртуальные устройства
+  **uinput** («KVM Share Virtual Mouse/Keyboard») — система работает как
+  обычно. Когда управление уходит на второй ПК, события транслируются в
+  Windows-коды клавиш и отправляются клиенту, а локальный курсор замирает.
+- Позиция курсора, размер экрана и перенос курсора — через сокет Hyprland.
+- Буфер обмена — через `wl-copy`/`wl-paste` (текст, PNG-картинки, файлы
+  из файлового менеджера как `text/uri-list`).
+- Горячие клавиши те же: `F9`, `Ctrl+Alt+S`, `Ctrl+Alt+Q`.
+
+### Права на устройства ввода
+
+Нужны чтение `/dev/input/event*` и запись `/dev/uinput`. Обычно их уже
+даёт logind/udev активного пользователя — проверьте:
+
+```bash
+getfacl /dev/uinput /dev/input/event0   # должна быть строка user:<ваш>:rw-
+```
+
+Если доступа нет, добавьте udev-правило и группу:
+
+```bash
+sudo usermod -aG input $USER
+echo 'KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
+KERNEL=="event*", MODE="0660", GROUP="input"' | sudo tee /etc/udev/rules.d/99-kvm-share.rules
+sudo udevadm control --reload && sudo udevadm trigger
+# перелогиниться
+```
+
+При завершении программы (включая аварийное) ядро само снимает захват и
+удаляет виртуальные устройства — ввод возвращается системе.
+
+### Ограничения Linux-сервера
+
+- Композитор — **Hyprland** (нужен его сокет для курсора). Другие
+  композиторы/Wayland-сессии и X11 пока не поддержаны как сервер.
+- Тачпады не перехватываются (только мыши с относительными осями и
+  клавиатуры); медиа-клавиши поддерживаются.
+- Трей (`--tray`) — только Windows; на Linux флаг игнорируется. Для фона:
+  `nohup .venv/bin/python kvm.py server --side right >/dev/null 2>&1 &`
+- Порт `5555` должен быть открыт в фаерволе (если он включён).
+
+### Проверка
+
+Интеграционный тест (двигает курсор, на ~20 с перехватывает ввод):
+
+```bash
+.venv/bin/python tests/linux_integration.py
+```
 
 ## Горячие клавиши
 
@@ -112,6 +190,7 @@ build.bat
 |---|---|
 | [`kvm.py`](kvm.py) | точка входа |
 | [`kvmshare/winapi.py`](kvmshare/winapi.py) | константы Win32, курсор, размеры экрана |
+| [`kvmshare/linuxapi.py`](kvmshare/linuxapi.py) | Linux: evdev-захват, uinput-проброс, курсор Hyprland, evdev→VK |
 | [`kvmshare/protocol.py`](kvmshare/protocol.py) | кадры «JSON + бинарный payload» поверх TCP |
 | [`kvmshare/server.py`](kvmshare/server.py) | перехват ввода, детект края экрана, переключение |
 | [`kvmshare/client.py`](kvmshare/client.py) | воспроизведение ввода, переподключение |
@@ -120,9 +199,9 @@ build.bat
 | [`kvmshare/cli.py`](kvmshare/cli.py) | аргументы командной строки и интерактивный запуск |
 
 В режиме удалённого управления курсор на сервере физически замирает по
-центру экрана — так и должно быть: движение перехватывается низкоуровневым
-хуком Windows до того, как система успевает его применить, и вместо этого
-пересчитывается в координаты на экране второго ПК.
+центру экрана — так и должно быть: движение перехватывается до того, как
+система успевает его применить (low-level хук Windows или evdev-захват на
+Linux), и вместо этого пересчитывается в координаты на экране второго ПК.
 
 ## Антивирус ругается на файл?
 
@@ -151,12 +230,15 @@ build.bat
 
 ## Ограничения
 
-- Роль **сервера** доступна только на Windows (использует low-level хуки `SetWindowsHookEx`). Роль **клиента** работает и на других платформах.
+- Роль **сервера**: Windows (low-level хуки `SetWindowsHookEx`) или Linux
+  с Hyprland (evdev + uinput, см. [Сервер на Linux](#сервер-на-linux)).
+  Роль **клиента** работает и на других платформах.
 - Трафик не шифруется — предназначено только для доверенной локальной сети.
 - Порт (по умолчанию `5555`) должен быть разрешён в брандмауэре на сервере:
   ```powershell
   New-NetFirewallRule -DisplayName "KVM Share" -Direction Inbound -Protocol TCP -LocalPort 5555 -Action Allow
   ```
+  На Linux с firewalld: `sudo firewall-cmd --add-port=5555/tcp --permanent && sudo firewall-cmd --reload`
 
 ## Лицензия
 

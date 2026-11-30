@@ -378,7 +378,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
         <a class="btn btn-ghost" href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">github.com/AmirSherov/kvm-share</a>
       </div>
       <ul class="hero-meta">
-        <li><b>Windows 10/11</b> сервер</li>
+        <li><b>Windows / Linux</b> сервер</li>
         <li><b>LAN</b> wi-fi / ethernet</li>
         <li><b>1 файл</b> без установки</li>
         <li><b>0 ₽</b> навсегда, MIT</li>
@@ -615,7 +615,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
     </div>
     <div class="log" data-reveal-group>
       <div class="hazard"></div>
-      <div class="log-line"><span class="ltag">[warn]</span><span><b>Сервер — только Windows.</b> Перехват ввода идёт через низкоуровневые хуки <code>SetWindowsHookEx</code> — это API Windows. Роль клиента менее требовательна и может работать на других ОС.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Сервер — Windows или Linux (Hyprland).</b> На Windows перехват идёт через хуки <code>SetWindowsHookEx</code>, на Linux — через evdev/uinput (проверено на CachyOS). Другие композиторы Linux пока не поддержаны. Роль клиента менее требовательна и может работать на других ОС.</span></div>
       <div class="log-line"><span class="ltag">[warn]</span><span><b>Трафик не шифруется.</b> Продукт рассчитан на доверенную локальную сеть — дом или офис. Для передачи через интернет он не предназначен.</span></div>
       <div class="log-line"><span class="ltag">[warn]</span><span><b>Один порт.</b> На компьютере-сервере нужно разрешить TCP <code>5555</code> (или свой <code>--port</code>) в брандмауэре.</span></div>
       <div class="log-line"><span class="ltag">[warn]</span><span><b>Ложные срабатывания антивируса.</b> Перехват ввода + передача файлов по сети похожи по сигнатурам на троян. Код открыт — добавьте папку программы в исключения или соберите exe из исходников.</span></div>
@@ -648,7 +648,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
       </div>
       <div class="faq-item">
         <button class="faq-q">Какие ОС поддерживаются?<span class="faq-icon">+</span></button>
-        <div class="faq-a"><p>Роль сервера (ПК, чья мышь и клавиатура главные) — только Windows: нужны низкоуровневые хуки ввода. Роль клиента (ПК, которым управляют) менее требовательна к ОС и может работать на других системах — с частичной поддержкой.</p></div>
+        <div class="faq-a"><p>Роль сервера (ПК, чья мышь и клавиатура главные) — Windows 10/11 или Linux с Hyprland (Wayland, например CachyOS): на Windows используются низкоуровневые хуки ввода, на Linux — evdev + uinput. Роль клиента (ПК, которым управляют) менее требовательна к ОС и может работать на других системах — с частичной поддержкой. Windows-клиент подключается к Linux-серверу без каких-либо изменений.</p></div>
       </div>
       <div class="faq-item">
         <button class="faq-q">Можно ли использовать через интернет?<span class="faq-icon">+</span></button>
@@ -681,12 +681,13 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
       </div>
       <div class="chips">
         <span>Windows 10/11 — server</span>
+        <span>Linux (Hyprland) — server</span>
         <span>другие ОС — client*</span>
         <span>wi-fi / ethernet lan</span>
         <span>tcp-порт 5555</span>
         <span>python 3 + pyinstaller — сборка из исходников</span>
       </div>
-      <p class="dl-req">* клиент на других ОС поддерживается частично; сервер требует Windows из-за хуков ввода.</p>
+      <p class="dl-req">* клиент на других ОС поддерживается частично; Linux-серверу нужен Hyprland (Wayland) и wl-clipboard.</p>
     </div>
   </div>
 </section>

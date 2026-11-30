@@ -5,6 +5,8 @@
 """
 
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -14,6 +16,14 @@ CHUNK_SIZE = 256 * 1024
 
 
 def default_download_dir():
+    if sys.platform != "win32":
+        try:
+            proc = subprocess.run(["xdg-user-dir", "DOWNLOAD"],
+                                  capture_output=True, text=True, timeout=2)
+            if proc.returncode == 0 and proc.stdout.strip():
+                return Path(proc.stdout.strip()) / "kvm_share"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     return Path.home() / "Downloads" / "kvm_share"
 
 

@@ -1,6 +1,7 @@
 """Клиент: компьютер, которым управляют удалённо."""
 
 import socket
+import sys
 import time
 
 from pynput import keyboard, mouse
@@ -82,7 +83,8 @@ class Client:
 
         self.connection = Connection(sock)
         print(f"[client] подключено к {self.host}:{self.port}")
-        self.connection.send({"t": "hello", "w": width, "h": height})
+        self.connection.send({"t": "hello", "w": width, "h": height,
+                              "os": sys.platform})
         try:
             for header, payload in self.connection.messages():
                 self._handle(header, payload)
@@ -96,7 +98,10 @@ class Client:
     # -- обработка сообщений ------------------------------------------------
     def _handle(self, header, payload):
         kind = header.get("t")
-        if kind == "pos":
+        if kind == "hello":
+            print(f"[client] сервер: {header.get('os', '?')}, "
+                  f"экран {header.get('w', '?')}x{header.get('h', '?')}")
+        elif kind == "pos":
             self.mouse_ctl.position = (header["x"], header["y"])
         elif kind == "click":
             self._apply_click(header["b"], header["p"])

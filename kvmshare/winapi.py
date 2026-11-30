@@ -68,8 +68,11 @@ def set_cursor_pos(x, y):
 
 
 def clipboard_sequence():
-    """Счётчик изменений буфера обмена — дешёвый способ отследить правку."""
-    return _user32.GetClipboardSequenceNumber() if IS_WINDOWS else 0
+    """Счётчик изменений буфера обмена — дешёвый способ отследить правку.
+
+    На других платформ счётчика нет — возвращаем None (опрос по содержимому).
+    """
+    return _user32.GetClipboardSequenceNumber() if IS_WINDOWS else None
 
 
 def wheel_delta(mouse_data):

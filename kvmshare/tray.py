@@ -78,6 +78,8 @@ def run_with_tray(instance, title):
         return
 
     if not w.IS_WINDOWS:
+        print("[tray] трей доступен только на Windows — запускаемся в обычном "
+              "режиме (для фона: nohup python kvm.py ... &)")
         instance.run()
         return
 

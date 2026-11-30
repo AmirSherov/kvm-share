@@ -5,9 +5,11 @@ import sys
 import threading
 import time
 
-from pynput import keyboard, mouse
-
-from . import winapi as w
+if sys.platform == "win32":
+    from pynput import keyboard, mouse
+    from . import winapi as w
+else:
+    from . import linuxapi as w
 from .clipboard import ClipboardSync
 from .filetransfer import FileTransfer
 from .protocol import Connection
@@ -53,6 +55,8 @@ class Server:
         self._mouse_listener = None
         self._kb_listener = None
         self._suppress_warned = False
+        self._backend = None        # Linux: evdev/uinput-бэкенд
+        self._edge_armed = True     # защита от мгновенного повторного срабатывания края
 
         self.clipboard = (ClipboardSync(lambda: self.connection)
                           if sync_clipboard else None)
@@ -60,10 +64,12 @@ class Server:
 
     # -- запуск ------------------------------------------------------------
     def run(self):
-        if not w.IS_WINDOWS:
-            sys.exit("Серверная часть работает только на Windows.")
+        try:
+            self._start_listeners()
+        except Exception as exc:
+            sys.exit(f"[server] не удалось запустить перехват ввода: {exc}\n"
+                     f"[server] подробности о требованиях Linux — в README.")
 
-        self._start_listeners()
         threading.Thread(target=self._poll_loop, daemon=True).start()
         if self.clipboard:
             self.clipboard.start()
@@ -72,6 +78,9 @@ class Server:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("0.0.0.0", self.port))
         listener.listen(1)
+        # Таймаут, чтобы accept() просыпался и проверял self.running: на Linux
+        # close() сокета из другого потока не прерывает блокирующий accept().
+        listener.settimeout(0.5)
         self.listener = listener
 
         print(f"[server] экран {self.width}x{self.height}, второй ПК: {self.side}")
@@ -84,10 +93,14 @@ class Server:
             while self.running:
                 try:
                     sock, address = listener.accept()
+                except socket.timeout:
+                    continue
                 except OSError:
                     break  # слушающий сокет закрыт извне (shutdown/трей)
                 print(f"[server] клиент подключился: {address[0]}")
                 self.connection = Connection(sock)
+                self.connection.send({"t": "hello", "os": sys.platform,
+                                      "w": self.width, "h": self.height})
                 self._serve(self.connection)
                 self._on_disconnect()
         except KeyboardInterrupt:
@@ -101,7 +114,8 @@ class Server:
             if kind == "hello":
                 self.remote_w = int(header.get("w", self.width))
                 self.remote_h = int(header.get("h", self.height))
-                print(f"[server] экран клиента: {self.remote_w}x{self.remote_h}")
+                client_os = header.get("os", "?")
+                print(f"[server] экран клиента: {self.remote_w}x{self.remote_h} ({client_os})")
             elif kind == "clip" and self.clipboard:
                 self.clipboard.apply_remote(header, payload)
             elif kind and kind.startswith("file_"):
@@ -126,6 +140,8 @@ class Server:
         for listener in (self._mouse_listener, self._kb_listener):
             if listener:
                 listener.stop()
+        if self._backend:
+            self._backend.stop()
         if self.connection:
             self.connection.close()
         if self.listener:
@@ -137,10 +153,21 @@ class Server:
 
     # -- перехват ввода ----------------------------------------------------
     def _start_listeners(self):
-        self._mouse_listener = mouse.Listener(win32_event_filter=self._mouse_filter)
-        self._kb_listener = keyboard.Listener(win32_event_filter=self._keyboard_filter)
-        self._mouse_listener.start()
-        self._kb_listener.start()
+        if w.IS_WINDOWS:
+            self._mouse_listener = mouse.Listener(win32_event_filter=self._mouse_filter)
+            self._kb_listener = keyboard.Listener(win32_event_filter=self._keyboard_filter)
+            self._mouse_listener.start()
+            self._kb_listener.start()
+        else:
+            from .linuxapi import LinuxInput
+            self._backend = LinuxInput(self)
+            self._backend.start()
+
+    def refresh_screen(self):
+        """Обновить геометрию экрана (Linux: мониторы могли переподключить)."""
+        if not w.IS_WINDOWS:
+            self.width, self.height = w.screen_size()
+            self.center = (self.width // 2, self.height // 2)
 
     def _suppress(self, listener):
         """Заглушить текущее событие системно.
@@ -253,6 +280,13 @@ class Server:
         if self.connection is None or not self.connection.alive:
             return
         x, y = w.get_cursor_pos()
+        if not self._edge_armed:
+            # После возврата с удалённого ПК курсор оказывается у самого края.
+            # Ждём, пока он отойдёт от края (варп курсора в Wayland асинхронный),
+            # иначе переключение сработало бы повторно прямо в момент возврата.
+            if not self._at_trigger_edge(x, y):
+                self._edge_armed = True
+            return
         if self._at_trigger_edge(x, y):
             with self._mode_lock:
                 if self.mode == LOCAL:
@@ -263,11 +297,13 @@ class Server:
             with self._mode_lock:
                 self._switch_to_local()
             return
-        # Страховка: если подавление движения по какой-то причине не работает,
-        # не даём курсору уехать в край экрана и потерять дельты.
-        x, y = w.get_cursor_pos()
-        if abs(x - self.center[0]) > DRIFT_LIMIT or abs(y - self.center[1]) > DRIFT_LIMIT:
-            w.set_cursor_pos(*self.center)
+        # Страховка (Windows): если подавление движения по какой-то причине
+        # не работает, не даём курсору уехать в край экрана и потерять дельты.
+        # На Linux курсор заморожен захватом evdev — дрифтовать не может.
+        if w.IS_WINDOWS:
+            x, y = w.get_cursor_pos()
+            if abs(x - self.center[0]) > DRIFT_LIMIT or abs(y - self.center[1]) > DRIFT_LIMIT:
+                w.set_cursor_pos(*self.center)
 
     # -- границы экранов ---------------------------------------------------
     def _at_trigger_edge(self, x, y):
@@ -308,6 +344,7 @@ class Server:
         if self.mode == LOCAL:
             return
         self.mode = LOCAL
+        self._edge_armed = False
 
         if self.connection:
             # Отпускаем только реально зажатые кнопки: лишний «отпуск» ПКМ

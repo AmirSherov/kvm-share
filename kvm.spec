@@ -7,7 +7,14 @@
 #
 # Сборка:  pyinstaller kvm.spec --noconfirm  ->  dist\kvm\kvm.exe
 
+import sys
+
 block_cipher = None
+
+# Linux-бэкенд в Windows-сборку не попадает (и наоборот): он тянет evdev,
+# которого нет на Windows, а ветка импорта всё равно не выполняется.
+_platform_excludes = (["kvmshare.linuxapi", "evdev"] if sys.platform == "win32"
+                      else ["kvmshare.winapi"])
 
 analysis = Analysis(
     ["kvm.py"],
@@ -35,7 +42,7 @@ analysis = Analysis(
     ],
     hookspath=[],
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "numpy", "pytest"],
+    excludes=["tkinter", "matplotlib", "numpy", "pytest"] + _platform_excludes,
     cipher=block_cipher,
 )
 
