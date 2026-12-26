@@ -1,11 +1,6 @@
 # Rust
 /target/
 
-# Сборки прежней версии на Python
-/build/
-/dist/
-__pycache__/
-
 # OS
 Thumbs.db
 .DS_Store
