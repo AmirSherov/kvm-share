@@ -347,7 +347,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
 <header id="nav">
   <div class="nav-in">
     <a class="logo" href="#top">KVM<span class="lc">▮</span><span class="ls">SHARE</span></a>
-    <span class="ver">v1.0 · MIT</span>
+    <span class="ver">v2.0 · MIT</span>
     <nav class="nav-links">
       <a href="#features">Возможности</a>
       <a href="#how">Как работает</a>
@@ -372,13 +372,13 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
         <span class="line"><span class="line-in accent">Одна мышь.</span></span>
         <span class="line"><span class="line-in outline">Ноль проводов.</span></span>
       </h1>
-      <p class="lead">KVM Share превращает два ПК в один «виртуальный» рабочий стол: курсор, клавиатура и буфер обмена <b>просто перетекают через край экрана</b> по локальной сети. Без KVM-свитчей, без облаков, без установки — распаковал ZIP и работаешь.</p>
+      <p class="lead">KVM Share превращает два ПК в один «виртуальный» рабочий стол: курсор, клавиатура, буфер обмена и файлы <b>просто перетекают через край экрана</b> по локальной сети. Без KVM-свитчей, без облаков, без установки — распаковал ZIP и работаешь.</p>
       <div class="cta-row">
-        <a class="btn btn-amber magnetic" href="https://github.com/AmirSherov/kvm-share/releases" target="_blank" rel="noopener">Скачать ZIP для Windows <span>↓</span></a>
+        <a class="btn btn-amber magnetic" href="https://github.com/AmirSherov/kvm-share/releases/latest" target="_blank" rel="noopener">Скачать ZIP для Windows <span>↓</span></a>
         <a class="btn btn-ghost" href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">github.com/AmirSherov/kvm-share</a>
       </div>
       <ul class="hero-meta">
-        <li><b>Windows 10/11</b> сервер</li>
+        <li><b>Windows 10/11</b> оба ПК</li>
         <li><b>LAN</b> wi-fi / ethernet</li>
         <li><b>1 файл</b> без установки</li>
         <li><b>0 ₽</b> навсегда, MIT</li>
@@ -389,9 +389,9 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
     <!-- интерактивная демонстрация -->
     <div class="demo" id="demo">
       <div class="demo-top mono">
-        <span class="tag tag-a on" id="tagPc1">PC-1 · SERVER</span>
+        <span class="tag tag-a on" id="tagPc1">PC-1 · ГЛАВНЫЙ</span>
         <span class="demo-hint" id="demoHint">подвигайте курсором — он пересечёт границу экранов</span>
-        <span class="tag tag-b" id="tagPc2">PC-2 · CLIENT</span>
+        <span class="tag tag-b" id="tagPc2">PC-2 · ВТОРОЙ</span>
       </div>
       <div class="stage" id="stage">
         <div class="monitors">
@@ -444,9 +444,9 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
   <div class="ticker-track" id="tickerTrack">
     <span>без аппаратного kvm</span><i>//</i>
     <span>один exe · без установки</span><i>//</i>
-    <span>clipboard sync: текст + изображения</span><i>//</i>
-    <span>file drop · ctrl+alt+s</span><i>//</i>
-    <span>tcp/ip · порт 5555</span><i>//</i>
+    <span>буфер обмена: текст, картинки, файлы</span><i>//</i>
+    <span>файлы: ctrl+c → ctrl+v</span><i>//</i>
+    <span>шифрование noise</span><i>//</i>
     <span>open source · mit license</span><i>//</i>
     <span>low latency</span><i>//</i>
     <span>0 байт уходит в интернет</span><i>//</i>
@@ -461,7 +461,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
         <span class="sec-label">// возможности</span>
         <h2>Всё, что умеет аппаратный KVM. Кроме цены и проводов.</h2>
       </div>
-      <span class="sec-note">software-kvm · tcp/ip · lan only</span>
+      <span class="sec-note">software-kvm · шифрование · lan only</span>
     </div>
 
     <div class="bento" data-reveal-group>
@@ -479,8 +479,8 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
 
       <!-- 02 -->
       <div class="cell w5">
-        <div class="cell-top"><span class="cell-idx">02</span><h3>Clipboard Sync</h3></div>
-        <p>Скопировали на одном — вставили на другом. Текст и изображения, в обе стороны, автоматически — без единой кнопки.</p>
+        <div class="cell-top"><span class="cell-idx">02</span><h3>Общий буфер</h3></div>
+        <p>Скопировали на одном — вставили на другом. Текст с оформлением и картинки, в обе стороны, автоматически — без единой кнопки.</p>
         <div class="clip-flow">
           <div class="node n-a" id="clipA">PC-1<span>const fix = true;</span></div>
           <div class="flow-line"><i id="flowDot"></i></div>
@@ -490,18 +490,18 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
 
       <!-- 03 -->
       <div class="cell w5">
-        <div class="cell-top"><span class="cell-idx">03</span><h3>File Drop</h3></div>
-        <p>Целые файлы и папки — копипастом. Потоковая передача чанками: размер не ограничен, управление не блокируется.</p>
+        <div class="cell-top"><span class="cell-idx">03</span><h3>Файлы и папки</h3></div>
+        <p>Скопируйте в Проводнике на одном ПК, вставьте на другом. Или дотащите до края экрана. Мышь при этом не тормозит, а после обрыва передача продолжится.</p>
         <div class="file-row"><span class="f-ico">▣</span> build_release.zip <b>214 MB</b></div>
         <div class="f-bar"><i id="fFill"></i></div>
-        <div class="f-meta mono"><span id="fPct">0%</span><span>→ PC-2 · Downloads\kvm_share</span></div>
-        <div class="f-key"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>&nbsp;<span style="font:500 .72rem var(--fb);color:var(--dim)">— отправить</span></div>
+        <div class="f-meta mono"><span id="fPct">0%</span><span>→ PC-2</span></div>
+        <div class="f-key"><kbd>Ctrl</kbd>+<kbd>C</kbd>&nbsp;→&nbsp;<kbd>Ctrl</kbd>+<kbd>V</kbd></div>
       </div>
 
       <!-- 04 -->
       <div class="cell w4">
         <div class="cell-top"><span class="cell-idx">04</span><h3>Раскладка экранов</h3></div>
-        <p>Второй ПК слева, справа, сверху или снизу — один флаг <code>--side</code>. Координаты сами подстроятся под любое разрешение.</p>
+        <p>Перетащите экраны на схеме так, как они стоят на столе. Несколько мониторов, разные разрешения и масштаб — всё учитывается.</p>
         <div class="dir-pad">
           <button class="dir d-top" data-dir="top" aria-label="сверху">↑</button>
           <div class="dir-row">
@@ -511,35 +511,35 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
           </div>
           <button class="dir d-bottom" data-dir="bottom" aria-label="снизу">↓</button>
         </div>
-        <div class="dir-label" id="dirLabel">--side right</div>
+        <div class="dir-label" id="dirLabel">второй ПК: справа</div>
       </div>
 
       <!-- 05 -->
       <div class="cell w4">
-        <div class="cell-top"><span class="cell-idx">05</span><h3>Трей-режим</h3></div>
-        <p>Сверните в трей — консоль отсоединяется, и программу уже не убить случайным Alt+F4. Лог — по клику с иконки.</p>
+        <div class="cell-top"><span class="cell-idx">05</span><h3>Живёт в трее</h3></div>
+        <p>Закройте окно — программа останется в трее. Включите автозапуск, и компьютеры будут соединяться сами.</p>
         <div class="taskbar">
           <span class="tb-app">▤</span><span class="tb-app">♫</span>
           <span class="tb-app tb-kvm">⇄<i class="tb-dot"></i></span>
           <span class="tb-clock">18:42</span>
         </div>
-        <div class="tb-tip">kvm share · server · side right · :5555 · показать консоль / выход</div>
+        <div class="tb-tip">kvm share · на связи · открыть / отправить файлы / выход</div>
       </div>
 
       <!-- 06 -->
       <div class="cell w4">
         <div class="cell-top"><span class="cell-idx">06</span><h3>Приватность</h3></div>
         <div class="zero"><span class="z-n">0</span><span class="z-u">байт</span></div>
-        <p>уходит в интернет. Ввод, буфер и файлы летают напрямую между вашими ПК — только локальная сеть.</p>
+        <p>уходит в интернет. Ввод, буфер и файлы идут напрямую между вашими ПК и шифруются. Чужой компьютер без кода не подключится.</p>
         <div class="lan-note">100% трафика — внутри вашей LAN</div>
       </div>
 
       <!-- 07 hotkeys -->
       <div class="cell keys w12">
-        <div class="keys-head"><span class="cell-idx">07</span><h3>Горячие клавиши</h3><span class="keys-note">перехватываются сервером</span></div>
+        <div class="keys-head"><span class="cell-idx">07</span><h3>Горячие клавиши</h3><span class="keys-note">меняются в настройках</span></div>
         <div class="keys-row">
           <div class="key-g"><div class="key-cap"><kbd>F9</kbd></div><p>Ручное переключение между ПК</p></div>
-          <div class="key-g"><div class="key-cap"><kbd>Ctrl</kbd><i>+</i><kbd>Alt</kbd><i>+</i><kbd>S</kbd></div><p>Отправить скопированные файлы на второй ПК</p></div>
+          <div class="key-g"><div class="key-cap"><kbd>Ctrl</kbd><i>+</i><kbd>Alt</kbd><i>+</i><kbd>S</kbd></div><p>Отправить скопированные файлы в загрузки второго ПК</p></div>
           <div class="key-g"><div class="key-cap"><kbd>Ctrl</kbd><i>+</i><kbd>Alt</kbd><i>+</i><kbd>Q</kbd></div><p>Аварийный выход — мгновенно вернуть управление</p></div>
         </div>
       </div>
@@ -555,51 +555,50 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
         <span class="sec-label t">// как это работает</span>
         <h2>От ZIP-архива до общего рабочего стола — 30 секунд</h2>
       </div>
-      <span class="sec-note">client-server · tcp 5555</span>
+      <span class="sec-note">без командной строки</span>
     </div>
 
     <div class="steps" data-reveal-group>
       <div class="steps-line" id="stepsLine"></div>
       <div class="step"><span class="step-num">01</span><h4>Распакуйте ZIP</h4><p>Скачайте архив с GitHub Releases и распакуйте на оба компьютера. Установщика нет — и это фича, а не баг.</p></div>
-      <div class="step"><span class="step-num">02</span><h4>Запустите сервер</h4><p>На главном ПК — том, чья мышь главная. Укажите сторону, где физически стоит второй монитор.</p><code>kvm.exe server --side right</code></div>
-      <div class="step"><span class="step-num">03</span><h4>Подключите клиент</h4><p>На втором ПК — укажите локальный IP сервера из вашей сети.</p><code>kvm.exe client --host 192.168.1.50</code></div>
+      <div class="step"><span class="step-num">02</span><h4>Выберите главный</h4><p>Запустите программу на обоих ПК. На том, чья мышь основная, выберите «Это главный ПК» — появится код.</p><code>код: 482 915</code></div>
+      <div class="step"><span class="step-num">03</span><h4>Введите код</h4><p>На втором ПК выберите «Этим ПК управляют». Главный найдётся в сети сам, останется ввести код. Один раз.</p><code>подключено</code></div>
       <div class="step"><span class="step-num">04</span><h4>Пересекайте границу</h4><p>Ведите курсор к краю экрана — управление перетечёт на второй ПК. К противоположному краю — вернётся само.</p></div>
     </div>
 
     <div class="terms" data-reveal>
       <div class="term ta" id="termA">
-        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="tt">PC-1 · cmd — server</span></div>
+        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="tt">PC-1 · главный — журнал</span></div>
         <div class="term-body">
-          <div class="t-line t-cmd">> kvm.exe server --side right</div>
-          <div class="t-line t-out"><span class="inf">[i]</span> kvm share v1.0 · server mode</div>
-          <div class="t-line t-out"><span class="inf">[i]</span> second display: RIGHT</div>
-          <div class="t-line t-out"><span class="inf">[i]</span> clipboard sync: ON</div>
-          <div class="t-line t-out"><span class="ok">[✓]</span> listening on 0.0.0.0:5555 <span class="t-caret"></span></div>
+          <div class="t-line t-cmd">> kvm-share.exe</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> kvm share v2.0 · главный ПК</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> код для второго ПК: 482 915</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> второй экран: справа</div>
+          <div class="t-line t-out"><span class="ok">[✓]</span> второй ПК на связи <span class="t-caret"></span></div>
         </div>
       </div>
       <div class="term tb" id="termB">
-        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="tt">PC-2 · bash — client</span></div>
+        <div class="term-bar"><i class="d"></i><i class="d"></i><i class="d"></i><span class="tt">PC-2 · второй — журнал</span></div>
         <div class="term-body">
-          <div class="t-line t-cmd">> kvm.exe client --host 192.168.1.50</div>
-          <div class="t-line t-out"><span class="inf">[i]</span> kvm share v1.0 · client mode</div>
-          <div class="t-line t-out"><span class="inf">[i]</span> clipboard sync: ON</div>
-          <div class="t-line t-out"><span class="ok">[✓]</span> connected to 192.168.1.50:5555</div>
-          <div class="t-line t-out"><span class="ok">[✓]</span> input capture active <span class="t-caret"></span></div>
+          <div class="t-line t-cmd">> kvm-share.exe</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> kvm share v2.0 · этим ПК управляют</div>
+          <div class="t-line t-out"><span class="inf">[i]</span> найден PC-1 · код принят</div>
+          <div class="t-line t-out"><span class="ok">[✓]</span> канал зашифрован</div>
+          <div class="t-line t-out"><span class="ok">[✓]</span> готов к работе <span class="t-caret"></span></div>
         </div>
       </div>
     </div>
 
     <div class="flags" data-reveal>
-      <div class="flag-row"><span>флаг</span><span>описание</span></div>
-      <div class="flag-row"><code>--side <i>left|right|top|bottom</i></code><span>Где физически стоит второй ПК (только для server)</span></div>
-      <div class="flag-row"><code>--host <i>&lt;IP&gt;</i></code><span>Адрес сервера в локальной сети (только для client)</span></div>
-      <div class="flag-row"><code>--port <i>5555</i></code><span>TCP-порт для соединения</span></div>
-      <div class="flag-row"><code>--sensitivity <i>1.0</i></code><span>Множитель скорости курсора на удалённом ПК (server)</span></div>
-      <div class="flag-row"><code>--no-clipboard</code><span>Отключить синхронизацию буфера обмена</span></div>
-      <div class="flag-row"><code>--download-dir <i>PATH</i></code><span>Куда сохранять принятые файлы (по умолчанию Downloads\kvm_share)</span></div>
-      <div class="flag-row"><code>--tray</code><span>Свернуть окно консоли в трей сразу при запуске</span></div>
+      <div class="flag-row"><span>настройка</span><span>описание</span></div>
+      <div class="flag-row"><code>Скорость курсора</code><span>Множитель для второго ПК; разный масштаб экранов учитывается сам</span></div>
+      <div class="flag-row"><code>Задержка у края</code><span>Чтобы курсор не уходил на второй ПК случайно</span></div>
+      <div class="flag-row"><code>Углы экрана</code><span>Не переходить рядом с «Пуском» и крестиком окна</span></div>
+      <div class="flag-row"><code>Режим игры</code><span>Движение мыши передаётся как есть, курсор не покидает экран</span></div>
+      <div class="flag-row"><code>Папка загрузок</code><span>Куда сохранять принятые файлы (по умолчанию Загрузки\KVM Share)</span></div>
+      <div class="flag-row"><code>Автозапуск</code><span>Запускаться вместе с Windows сразу в трей</span></div>
     </div>
-    <p class="flags-note" data-reveal>Лень запоминать флаги? Запустите <b>kvm.exe</b> без аргументов — интерактивный мастер сам спросит роль, порт и сторону.</p>
+    <p class="flags-note" data-reveal>Всё это — в окне программы. Командная строка больше <b>не нужна</b>.</p>
   </div>
 </section>
 
@@ -615,10 +614,10 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
     </div>
     <div class="log" data-reveal-group>
       <div class="hazard"></div>
-      <div class="log-line"><span class="ltag">[warn]</span><span><b>Сервер — только Windows.</b> Перехват ввода идёт через низкоуровневые хуки <code>SetWindowsHookEx</code> — это API Windows. Роль клиента менее требовательна и может работать на других ОС.</span></div>
-      <div class="log-line"><span class="ltag">[warn]</span><span><b>Трафик не шифруется.</b> Продукт рассчитан на доверенную локальную сеть — дом или офис. Для передачи через интернет он не предназначен.</span></div>
-      <div class="log-line"><span class="ltag">[warn]</span><span><b>Один порт.</b> На компьютере-сервере нужно разрешить TCP <code>5555</code> (или свой <code>--port</code>) в брандмауэре.</span></div>
-      <div class="log-line"><span class="ltag">[warn]</span><span><b>Ложные срабатывания антивируса.</b> Перехват ввода + передача файлов по сети похожи по сигнатурам на троян. Код открыт — добавьте папку программы в исключения или соберите exe из исходников.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Только Windows 10 и 11.</b> И ровно два компьютера: один главный, один управляемый.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>UAC и экран блокировки.</b> Эти окна Windows защищает: на втором ПК управлять ими нельзя. Для окон администратора программу нужно запустить от администратора.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Брандмауэр.</b> На главном ПК нужно разрешить порт <code>5555</code> — в программе для этого есть кнопка.</span></div>
+      <div class="log-line"><span class="ltag">[warn]</span><span><b>Ложные срабатывания антивируса.</b> Перехват ввода + передача файлов по сети похожи по сигнатурам на троян. Код открыт, архив собирает GitHub Actions, контрольная сумма лежит рядом с ним.</span></div>
       <div class="log-line"><span class="ltag ok">[ ok ]</span><span><b>На этом условия заканчиваются.</b> Всё остальное — распаковали и работает.</span></div>
     </div>
   </div>
@@ -639,8 +638,8 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
         <div class="faq-a"><p>Да. KVM Share — open-source проект под лицензией MIT. Готовые сборки лежат на GitHub Releases, исходники там же. Никаких подписок, аккаунтов и «pro-версий» — всё и сразу.</p></div>
       </div>
       <div class="faq-item">
-        <button class="faq-q">Почему Windows Defender ругается на kvm.exe?<span class="faq-icon">+</span></button>
-        <div class="faq-a"><p>Программа перехватывает ввод на системном уровне и передаёт файлы по сети — по паттернам поведения это похоже на троян, поэтому антивирусы иногда перестраховываются. Это ложное срабатывание: код открыт и его можно прочитать. Решение — добавить папку программы в исключения антивируса или собрать exe самостоятельно через <code>build.bat</code> (PyInstaller).</p></div>
+        <button class="faq-q">Почему Windows Defender ругается на программу?<span class="faq-icon">+</span></button>
+        <div class="faq-a"><p>Программа перехватывает ввод на системном уровне и передаёт файлы по сети — по паттернам поведения это похоже на троян, поэтому антивирусы иногда перестраховываются. Это ложное срабатывание: код открыт и его можно прочитать. Архив собирает GitHub Actions прямо из исходников, а собрать программу самому можно одной командой: <code>cargo build --release</code>.</p></div>
       </div>
       <div class="faq-item">
         <button class="faq-q">Чем это отличается от Mouse without Borders или Synergy?<span class="faq-icon">+</span></button>
@@ -648,15 +647,15 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
       </div>
       <div class="faq-item">
         <button class="faq-q">Какие ОС поддерживаются?<span class="faq-icon">+</span></button>
-        <div class="faq-a"><p>Роль сервера (ПК, чья мышь и клавиатура главные) — только Windows: нужны низкоуровневые хуки ввода. Роль клиента (ПК, которым управляют) менее требовательна к ОС и может работать на других системах — с частичной поддержкой.</p></div>
+        <div class="faq-a"><p>Windows 10 и 11 на обоих компьютерах. Версия 2 несовместима с 1.x, поэтому обновляйте оба ПК сразу.</p></div>
       </div>
       <div class="faq-item">
         <button class="faq-q">Можно ли использовать через интернет?<span class="faq-icon">+</span></button>
-        <div class="faq-a"><p>Нет, это небезопасно: трафик не шифруется. KVM Share создан для доверенной локальной сети — дома или в офисе. Два ПК за одним столом, соединённые Wi-Fi или Ethernet, — его естественная среда.</p></div>
+        <div class="faq-a"><p>Не стоит: трафик шифруется, но программа рассчитана на задержки локальной сети — дома или в офисе. Два ПК за одним столом, соединённые Wi-Fi или Ethernet, — его естественная среда.</p></div>
       </div>
       <div class="faq-item">
         <button class="faq-q">Как передать файлы и папки?<span class="faq-icon">+</span></button>
-        <div class="faq-a"><p>Скопируйте файл или папку в проводнике (<code>Ctrl+C</code>) и нажмите <code>Ctrl+Alt+S</code> — они появятся в <code>Downloads\kvm_share</code> на втором ПК. Структура вложенных папок сохраняется, передача идёт потоково, поэтому размер практически не ограничен, а управление мышью не блокируется.</p></div>
+        <div class="faq-a"><p>Скопируйте файл или папку в Проводнике (<code>Ctrl+C</code>) на одном ПК и вставьте (<code>Ctrl+V</code>) на другом. Ещё файлы можно дотащить до края экрана, бросить в окно программы или отправить по <code>Ctrl+Alt+S</code> — тогда они попадут в <code>Загрузки\KVM Share</code>. Размер не ограничен, а мышь во время передачи не тормозит.</p></div>
       </div>
     </div>
   </div>
@@ -666,12 +665,12 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
 <section id="download" style="padding-top:0">
   <div class="wrap">
     <div class="dl" data-reveal>
-      <span class="dl-deco">v1.0 · mit license · ~onedir zip</span>
+      <span class="dl-deco">v2.0 · mit license · один exe</span>
       <span class="sec-label">// скачать</span>
       <h2>Уберите вторую мышь <em>со стола.</em></h2>
       <p>Скачайте ZIP, распакуйте на оба ПК — и курсор уже течёт через границу. Бесплатно, навсегда, с открытым исходным кодом.</p>
       <div class="dl-actions">
-        <a class="btn btn-amber magnetic" href="https://github.com/AmirSherov/kvm-share/releases" target="_blank" rel="noopener">Скачать с GitHub Releases ↓</a>
+        <a class="btn btn-amber magnetic" href="https://github.com/AmirSherov/kvm-share/releases/latest" target="_blank" rel="noopener">Скачать с GitHub Releases ↓</a>
         <a class="btn btn-ghost" href="https://github.com/AmirSherov/kvm-share" target="_blank" rel="noopener">Исходный код · MIT ↗</a>
       </div>
       <div class="clone">
@@ -680,13 +679,11 @@ footer{border-top:1px solid var(--line);padding:44px 0 34px;position:relative;z-
         <button class="copy" data-copy="git clone https://github.com/AmirSherov/kvm-share" data-label="copy">copy</button>
       </div>
       <div class="chips">
-        <span>Windows 10/11 — server</span>
-        <span>другие ОС — client*</span>
+        <span>Windows 10/11</span>
         <span>wi-fi / ethernet lan</span>
-        <span>tcp-порт 5555</span>
-        <span>python 3 + pyinstaller — сборка из исходников</span>
+        <span>порт 5555</span>
+        <span>rust — сборка из исходников</span>
       </div>
-      <p class="dl-req">* клиент на других ОС поддерживается частично; сервер требует Windows из-за хуков ввода.</p>
     </div>
   </div>
 </section>
@@ -902,7 +899,7 @@ if(!reduced){
 $$('.dir').forEach(b=>b.addEventListener('click',()=>{
   $$('.dir').forEach(x=>x.classList.remove('active'));
   b.classList.add('active');
-  $('#dirLabel').textContent = '--side '+b.dataset.dir;
+  $('#dirLabel').textContent = 'второй ПК: '+b.getAttribute('aria-label');
   if(!reduced) gsap.fromTo('#dirCenter',{scale:.88},{scale:1,duration:.35,ease:'back.out(3)'});
 }));
 

@@ -61,6 +61,8 @@ pub struct Engine {
     remote_mode: bool,
     pos: (f64, f64),
     monitor: usize,
+    /// Где был локальный курсор до перехода на второй ПК.
+    left_at: (i32, i32),
     /// Кто «владеет» зажатой клавишей: отпускание уйдёт туда же, куда нажатие.
     keys: [u8; 256],
     buttons: [u8; 5],
@@ -100,6 +102,7 @@ impl Engine {
             remote_mode: false,
             pos: (0.0, 0.0),
             monitor: 0,
+            left_at: (0, 0),
             keys: [0; 256],
             buttons: [0; 5],
             locked: false,
@@ -159,7 +162,7 @@ impl Engine {
             // Входим в центр основного экрана второго ПК.
             let Some(m) = layout.remote.primary() else { return actions };
             let target = ((m.rect.x + m.rect.w / 2) as f64, (m.rect.y + m.rect.h / 2) as f64);
-            let _ = cursor;
+            self.left_at = cursor;
             self.enter(target, probe, &mut actions);
         }
         actions
@@ -192,9 +195,8 @@ impl Engine {
         self.remote_mode = false;
         actions.push(Action::Send(Ctl::Leave));
         actions.push(Action::Engaged(false));
-        if let Some((x, y)) = target {
-            actions.push(Action::Warp(x as i32, y as i32));
-        }
+        let (x, y) = target.map_or(self.left_at, |(x, y)| (x as i32, y as i32));
+        actions.push(Action::Warp(x, y));
         if std::mem::take(&mut self.game) {
             actions.push(Action::GameMode(false));
         }
@@ -232,6 +234,7 @@ impl Engine {
             if !self.pushed_long_enough(now) || probe.is_blocked() {
                 return verdict;
             }
+            self.left_at = cursor;
             self.enter(target, probe, &mut verdict.actions);
             verdict.swallow = true;
             return verdict;
@@ -580,6 +583,8 @@ mod tests {
         assert_eq!(sent(&v.actions), vec![Ctl::MoveRelative { dx: -60, dy: 0 }]);
         let actions = e.toggle((0, 0), &f);
         assert!(actions.contains(&Action::GameMode(false)));
+        e.toggle((77, 88), &f);
+        assert!(e.toggle((960, 540), &f).contains(&Action::Warp(77, 88)), "курсор возвращается на своё место");
     }
 
     #[test]

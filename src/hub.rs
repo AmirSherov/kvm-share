@@ -123,7 +123,7 @@ pub struct Hub {
     pub connect_request: Mutex<Option<ConnectRequest>>,
     pub pairing: Mutex<PairingGuard>,
     platform: OnceLock<Box<dyn Platform>>,
-    repaint: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    repaint: Mutex<Option<Box<dyn Fn() + Send>>>,
     next_id: AtomicU64,
     /// Меняется, когда сеть нужно перезапустить (роль, порт).
     pub epoch: AtomicU64,
@@ -149,7 +149,7 @@ impl Hub {
             connect_request: Mutex::default(),
             pairing: Mutex::default(),
             platform: OnceLock::new(),
-            repaint: OnceLock::new(),
+            repaint: Mutex::new(None),
             next_id: AtomicU64::new(1),
             epoch: AtomicU64::new(0),
             stopping: AtomicBool::new(false),
@@ -169,8 +169,9 @@ impl Hub {
     pub fn platform(&self) -> Option<&dyn Platform> {
         self.platform.get().map(|p| p.as_ref())
     }
-    pub fn set_repaint(&self, f: impl Fn() + Send + Sync + 'static) {
-        let _ = self.repaint.set(Box::new(f));
+    /// Чем будить окно; `None`, пока оно закрыто.
+    pub fn set_repaint(&self, f: Option<Box<dyn Fn() + Send>>) {
+        *self.repaint.lock().unwrap() = f;
     }
 
     pub fn next_id(&self) -> u64 {
@@ -212,7 +213,7 @@ impl Hub {
     /// Прочитать или изменить состояние окна; окно перерисуется.
     pub fn ui<R>(&self, f: impl FnOnce(&mut UiState) -> R) -> R {
         let result = f(&mut self.ui.lock().unwrap());
-        if let Some(repaint) = self.repaint.get() {
+        if let Some(repaint) = self.repaint.lock().unwrap().as_ref() {
             repaint();
         }
         result
@@ -325,7 +326,11 @@ impl Hub {
 
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
+        // Обе стороны отпускают зажатое: и второй ПК, и этот, если управляли им.
         self.send(Ctl::Leave);
+        if let Some(p) = self.platform() {
+            p.input(&Ctl::Leave);
+        }
         std::thread::sleep(Duration::from_millis(60));
         self.disconnect();
     }

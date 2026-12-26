@@ -127,13 +127,11 @@ fn accept(hub: &Arc<Hub>, stream: TcpStream) -> io::Result<Option<(Secure, Chann
             secure.writer.send(&Welcome::PairingClosed)?;
             return Ok(None);
         };
-        // Попытку засчитываем заранее: обрыв связи её не вернёт.
-        guard.failures += 1;
-        let result = secure
-            .writer
-            .send(&Welcome::PairingRequired { name: name.clone() })
-            .and_then(|()| secure.pair(&code));
-        if !matches!(result, Ok(true)) {
+        secure.writer.send(&Welcome::PairingRequired { name: name.clone() })?;
+        // Кто ушёл, не доказав знание кода, ничего о нём не узнал — такое
+        // подключение попыткой не считается.
+        if !secure.pair(&code)? {
+            guard.failures += 1;
             log::warn!("неудачная попытка сопряжения ({})", guard.failures);
             if guard.failures >= FAILURES_TOTAL {
                 hub.ui(|ui| {
@@ -144,7 +142,6 @@ fn accept(hub: &Arc<Hub>, stream: TcpStream) -> io::Result<Option<(Secure, Chann
                 hub.ui(|ui| ui.code = Some(new_code()));
             }
             thread::sleep(Duration::from_secs(1));
-            result?;
             return Ok(None);
         }
         guard.failures = 0;
@@ -639,6 +636,10 @@ pub fn local_addresses() -> Vec<String> {
         .collect();
     // Домашние сети первыми, виртуальные адаптеры (172.16/12) последними.
     list.sort_by_key(|ip| (!matches!(ip.octets(), [192, 168, ..]), !matches!(ip.octets(), [10, ..]), *ip));
+    let home = |ip: &Ipv4Addr| matches!(ip.octets(), [192, 168, ..] | [10, ..]);
+    if list.iter().any(home) {
+        list.retain(home); // адреса WSL и виртуальных машин только запутают
+    }
     list.into_iter().map(|ip| ip.to_string()).collect()
 }
 

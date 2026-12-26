@@ -139,6 +139,24 @@ fn pairing_needs_the_right_code() {
 }
 
 #[test]
+fn looking_without_a_code_does_not_change_it() {
+    let port = port();
+    let a = node(Role::Main, port);
+    let b = node(Role::Controlled, port);
+    until("главный ПК слушает", || a.hub.peek().link == LinkState::Waiting);
+    let code = a.hub.peek().code.clone().unwrap();
+    for _ in 0..7 {
+        *b.hub.connect_request.lock().unwrap() = Some(ConnectRequest { address: format!("127.0.0.1:{port}"), code: None });
+        until("просьба ввести код", || {
+            b.hub.connect_request.lock().unwrap().is_none() && matches!(b.hub.peek().link, LinkState::NeedCode { .. })
+        });
+    }
+    assert_eq!(a.hub.peek().code.as_ref(), Some(&code));
+    connect(&b, port, &code);
+    ready(&a, &b);
+}
+
+#[test]
 fn input_reaches_only_the_controlled_pc() {
     let (a, b, _) = paired();
     a.hub.send(Ctl::Enter { x: 1, y: 2 });
@@ -299,4 +317,33 @@ fn pasted_file_is_read_on_demand() {
         assert_eq!(&chunk[..n], &expected[pos..pos + n]);
         assert!(n == 1000 || pos + n == expected.len());
     }
+}
+
+/// Замер, а не проверка: `cargo test --release -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn throughput() {
+    let (a, b, _) = paired();
+    let file = a.dir.path().join("гигабайт.bin");
+    fs::write(&file, noise(1 << 30, 5)).unwrap();
+    let start = Instant::now();
+    transfer::push(&a.hub, vec![file]);
+    until("приём", || state(&b, true) == Some(TransferState::Done));
+    println!("файл: {:.0} МБ/с", 1024.0 / start.elapsed().as_secs_f64());
+
+    // Задержка ввода, пока по соседнему соединению идёт файл.
+    transfer::push(&a.hub, vec![a.dir.path().join("гигабайт.bin")]);
+    let mut worst = Duration::ZERO;
+    let mut sum = Duration::ZERO;
+    for x in 0..200 {
+        let start = Instant::now();
+        a.hub.send(Ctl::Move { x, y: 7 });
+        while b.seen.lock().unwrap().input.last() != Some(&Ctl::Move { x, y: 7 }) {
+            std::hint::spin_loop();
+        }
+        worst = worst.max(start.elapsed());
+        sum += start.elapsed();
+        thread::sleep(Duration::from_millis(2));
+    }
+    println!("ввод во время передачи: в среднем {:?}, худшее {worst:?}", sum / 200);
 }

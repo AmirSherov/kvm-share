@@ -239,18 +239,20 @@ impl Secure {
         };
         self.writer.send(&message)?;
         let theirs: Vec<u8> = self.reader.recv()?;
-        let key = state.finish(&theirs).map_err(|e| bad(format!("{e:?}")))?;
+        // Испорченное сообщение даёт пустой ключ, и проверка ниже не пройдёт.
+        let key = state.finish(&theirs).unwrap_or_default();
         let (mine, expected) = (self.proof(&key, self.initiator), self.proof(&key, !self.initiator));
 
         if self.initiator {
             self.writer.send(&mine)?;
             // Пустой ответ означает «код неверный».
             let answer: Vec<u8> = self.reader.recv()?;
-            Ok(same(&answer, &expected))
+            Ok(!key.is_empty() && same(&answer, &expected))
         } else {
             let proof: Vec<u8> = self.reader.recv()?;
-            let ok = same(&proof, &expected);
-            self.writer.send(&if ok { mine } else { Vec::new() })?;
+            let ok = !key.is_empty() && same(&proof, &expected);
+            // Ошибку отправки не возвращаем: проверенный код — это уже попытка.
+            let _ = self.writer.send(&if ok { mine } else { Vec::new() });
             Ok(ok)
         }
     }
