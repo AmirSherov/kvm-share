@@ -22,3 +22,4 @@ Thumbs.db
 # Файлы, принятые программой во время тестов
 kvm_share/
 Downloads/kvm_share/
+/target
