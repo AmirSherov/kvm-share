@@ -37,7 +37,8 @@ jobs:
           Copy-Item target/release/kvm-share.exe, README.md, LICENSE "KVM Share"
           Compress-Archive "KVM Share" kvm-share-windows.zip
           $hash = (Get-FileHash kvm-share-windows.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  kvm-share-windows.zip" | Out-File SHA256SUMS.txt -Encoding ascii
+          # Перевод строки LF: с CRLF не работает sha256sum -c.
+          "$hash  kvm-share-windows.zip`n" | Out-File SHA256SUMS.txt -Encoding ascii -NoNewline
       - uses: actions/upload-artifact@v4
         with:
           name: kvm-share-windows
