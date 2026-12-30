@@ -513,10 +513,13 @@ mod tests {
         assert!(shown >= 38, "декодер задерживает кадры: показано {shown} из 40");
     }
 
-    /// На сборочных серверах нет ни видеокарты, ни кодеков.
+    /// На сборочных серверах вместо видеокарты программная замена без видеоблока.
     fn gpu() -> Option<Gpu> {
         init_thread();
-        Gpu::new(None).inspect_err(|e| eprintln!("пропуск: нет видеокарты ({e})")).ok()
+        Gpu::new(None)
+            .and_then(|g| g.device.cast::<ID3D11VideoDevice>().map(|_| g))
+            .inspect_err(|e| eprintln!("пропуск: нет подходящей видеокарты ({e})"))
+            .ok()
     }
 
     #[test]
