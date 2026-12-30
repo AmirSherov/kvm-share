@@ -18,6 +18,39 @@ pub enum Role {
     Controlled,
 }
 
+/// Чем служит второй ПК.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Отдельный компьютер под общей мышью и клавиатурой.
+    #[default]
+    Share,
+    /// Дополнительный монитор главного ПК.
+    Monitor,
+}
+
+/// Сколько трафика тратить на картинку второго монитора.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    Economy,
+    #[default]
+    Normal,
+    Best,
+}
+
+impl Quality {
+    /// Бит в секунду для экрана такого размера.
+    pub fn bitrate(self, width: u32, height: u32, fps: u32) -> u32 {
+        let per_pixel = match self {
+            Quality::Economy => 0.07,
+            Quality::Normal => 0.2,
+            Quality::Best => 0.45,
+        };
+        ((width * height * fps) as f64 * per_pixel).clamp(3e6, 150e6) as u32
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mods {
@@ -49,6 +82,7 @@ pub struct Hotkeys {
     pub lock: Hotkey,
     pub game: Hotkey,
     pub quit: Hotkey,
+    pub monitor: Hotkey,
 }
 
 impl Default for Hotkeys {
@@ -59,6 +93,7 @@ impl Default for Hotkeys {
             lock: Hotkey::new(b'L' as u16, true, true),
             game: Hotkey::new(b'G' as u16, true, true),
             quit: Hotkey::new(b'Q' as u16, true, true),
+            monitor: Hotkey::new(b'M' as u16, true, true),
         }
     }
 }
@@ -84,6 +119,10 @@ pub struct Config {
     pub secret: String,
     pub peer: Option<Peer>,
     pub placement: Option<Placement>,
+    pub mode: Mode,
+    /// Где второй монитор стоит относительно остальных.
+    pub monitor_placement: Option<Placement>,
+    pub monitor_quality: Quality,
 
     pub speed: f64,
     pub switch_delay_ms: u32,
@@ -109,6 +148,9 @@ impl Default for Config {
             secret: String::new(),
             peer: None,
             placement: None,
+            mode: Mode::default(),
+            monitor_placement: None,
+            monitor_quality: Quality::default(),
             speed: 1.0,
             switch_delay_ms: 0,
             corner_guard: 24,
@@ -189,11 +231,14 @@ mod tests {
         c.peer = Some(Peer { name: "Ноут".into(), key: "ab".into(), address: String::new() });
         c.placement = Some(Placement { x: -10.5, y: 3.0 });
         c.hotkeys.game = Hotkey::default();
+        c.mode = Mode::Monitor;
+        c.monitor_quality = Quality::Best;
         c.save(dir.path()).unwrap();
         let loaded = Config::load(dir.path());
         assert_eq!(loaded.role, c.role);
         assert_eq!(loaded.peer, c.peer);
         assert_eq!(loaded.placement, c.placement);
+        assert_eq!((loaded.mode, loaded.monitor_quality), (c.mode, c.monitor_quality));
         assert_eq!(loaded.hotkeys, c.hotkeys, "отключённая клавиша остаётся отключённой");
     }
 

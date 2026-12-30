@@ -7,11 +7,11 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
-use crate::config::{Config, Peer, Role};
+use crate::config::{Config, Mode, Peer, Role};
 use crate::geometry::{Desktop, Layout, Rect};
 use crate::proto::{Bulk, ClipItem, Ctl};
 use crate::transfer::Transfers;
-use crate::transport::{Identity, new_code};
+use crate::transport::{Identity, Secure, new_code};
 
 /// То, что делает операционная система. В тестах подменяется.
 pub trait Platform: Send + Sync {
@@ -26,6 +26,45 @@ pub trait Platform: Send + Sync {
     fn drop_zones(&self, zones: Vec<Rect>);
     fn lock_screen(&self);
     fn notify(&self, title: &str, text: &str);
+    /// Передавать картинку второго монитора (главный ПК) или показывать её
+    /// (управляемый), пока канал жив.
+    fn video(&self, hub: &Arc<Hub>, secure: Secure);
+    /// Убрать виртуальный монитор: программа закрывается.
+    fn remove_monitor(&self);
+}
+
+/// Что происходит со вторым монитором на главном ПК.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum MonitorState {
+    #[default]
+    Off,
+    /// Драйвер ещё не установлен.
+    NeedDriver,
+    /// Драйвер устанавливается.
+    Installing,
+    Waiting,
+    Active,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoStats {
+    pub fps: u32,
+    /// От захвата кадра до подтверждения, что он показан.
+    pub delay_ms: f32,
+    pub mbit: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MonitorView {
+    pub state: MonitorState,
+    /// Место виртуального монитора среди остальных.
+    pub rect: Option<Rect>,
+    /// Точного разрешения экрана второго ПК в драйвере нет.
+    pub missing_mode: Option<(u32, u32)>,
+    pub stats: Option<VideoStats>,
+    /// На управляемом ПК: он сейчас работает монитором.
+    pub showing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -99,6 +138,7 @@ pub struct UiState {
     pub code: Option<String>,
     pub found: Vec<Found>,
     pub transfers: Vec<TransferView>,
+    pub monitor: MonitorView,
 }
 
 pub struct ConnectRequest {
@@ -119,6 +159,10 @@ pub struct Hub {
     ui: Mutex<UiState>,
     pub control: Mutex<Option<Link<Ctl>>>,
     pub bulk: Mutex<Option<Link<Bulk>>>,
+    /// Канал картинки: номер сессии и её соединение.
+    pub video: Mutex<Option<(u64, TcpStream)>>,
+    /// Главный ПК просит показывать картинку (на управляемом).
+    pub video_wanted: AtomicBool,
     pub transfers: Transfers,
     pub connect_request: Mutex<Option<ConnectRequest>>,
     pub pairing: Mutex<PairingGuard>,
@@ -145,6 +189,8 @@ impl Hub {
             ui: Mutex::default(),
             control: Mutex::default(),
             bulk: Mutex::default(),
+            video: Mutex::default(),
+            video_wanted: AtomicBool::new(false),
             transfers: Transfers::default(),
             connect_request: Mutex::default(),
             pairing: Mutex::default(),
@@ -238,7 +284,33 @@ impl Hub {
             let _ = link.socket.shutdown(std::net::Shutdown::Both);
         }
         self.drop_bulk();
+        self.drop_video();
     }
+    pub fn drop_video(&self) {
+        if let Some((_, socket)) = self.video.lock().unwrap().take() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Сменить режим. На управляемом ПК это просьба к главному.
+    pub fn set_mode(&self, mode: Mode) {
+        if self.config().role == Some(Role::Controlled) {
+            self.send(Ctl::Monitor(mode == Mode::Monitor));
+            return;
+        }
+        if self.config().mode != mode {
+            self.update_config(|c| c.mode = mode);
+            self.layout_changed();
+        }
+    }
+    pub fn toggle_mode(&self) {
+        let monitor = match self.config().role {
+            Some(Role::Controlled) => self.video_wanted.load(Ordering::SeqCst),
+            _ => self.config().mode == Mode::Monitor,
+        };
+        self.set_mode(if monitor { Mode::Share } else { Mode::Monitor });
+    }
+
     pub fn drop_bulk(&self) {
         if let Some(link) = self.bulk.lock().unwrap().take() {
             let _ = link.socket.shutdown(std::net::Shutdown::Both);
@@ -266,6 +338,7 @@ impl Hub {
         self.update_config(|c| {
             c.peer = None;
             c.placement = None;
+            c.monitor_placement = None;
         });
         self.restart_network();
         if self.config().role == Some(Role::Main) {
@@ -285,7 +358,8 @@ impl Hub {
     /// Действующая раскладка экранов главного ПК, если второй на связи.
     pub fn layout(&self) -> Option<Layout> {
         let config = self.config();
-        if config.role != Some(Role::Main) {
+        // В режиме монитора курсор переходит через край силами самой Windows.
+        if config.role != Some(Role::Main) || config.mode == Mode::Monitor {
             return None;
         }
         let ui = self.peek();
@@ -330,6 +404,7 @@ impl Hub {
         self.send(Ctl::Leave);
         if let Some(p) = self.platform() {
             p.input(&Ctl::Leave);
+            p.remove_monitor();
         }
         std::thread::sleep(Duration::from_millis(60));
         self.disconnect();

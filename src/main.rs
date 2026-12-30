@@ -6,13 +6,15 @@ use std::process::ExitCode;
 use kvm_share::config::{Config, from_hex, to_hex};
 use kvm_share::hub::Hub;
 use kvm_share::transport::Identity;
-use kvm_share::win::{Windows, system};
+use kvm_share::win::{Windows, driver, monitor, system};
 use kvm_share::{gui, logger, net};
 
 const HELP: &str = "KVM Share — одна мышь и клавиатура на два компьютера.
 
 --minimized            запустить свёрнутым в трей
 --config-dir <папка>   хранить настройки в другой папке
+--install-display      установить драйвер второго монитора (от администратора)
+--remove-display       удалить драйвер второго монитора (от администратора)
 --version              показать версию";
 
 #[derive(Default)]
@@ -34,6 +36,14 @@ fn main() -> ExitCode {
             "--log-input" => args.log_input = true,
             "--config-dir" => args.dir = list.next().map(PathBuf::from),
             "--allow-firewall" => return if system::allow_firewall() { ExitCode::SUCCESS } else { ExitCode::FAILURE },
+            "--install-display" => {
+                let size = list.next().and_then(|s| {
+                    let (w, h) = s.to_str()?.split_once('x')?;
+                    Some((w.parse().ok()?, h.parse().ok()?)).filter(|(w, h)| (640..=8192).contains(w) && (480..=8192).contains(h))
+                });
+                finish(driver::install(size));
+            }
+            "--remove-display" => finish(driver::uninstall()),
             "--version" => {
                 system::message_box(concat!("KVM Share ", env!("CARGO_PKG_VERSION")));
                 return ExitCode::SUCCESS;
@@ -69,6 +79,7 @@ fn main() -> ExitCode {
     }
     hub.set_platform(Box::new(platform));
     net::start(&hub);
+    monitor::start(&hub);
     system::listen_for_show(&dir);
 
     if args.minimized {
@@ -88,6 +99,11 @@ fn main() -> ExitCode {
         }
         system::wait_for_show();
     }
+}
+
+/// Вернуть результат копии, которая запустила нас от администратора.
+fn finish(result: windows::core::Result<()>) -> ! {
+    std::process::exit(result.map_or_else(|e| e.code().0, |()| 0))
 }
 
 /// Ключ этого ПК: из настроек или новый.

@@ -35,6 +35,8 @@ jobs:
         run: |
           New-Item -ItemType Directory "KVM Share" | Out-Null
           Copy-Item target/release/kvm-share.exe, README.md, LICENSE "KVM Share"
+          # Драйвер монитора вшит в .exe, его лицензия MIT требует приложить текст.
+          Copy-Item assets/vdd/LICENSE "KVM Share/LICENSE-Virtual-Display-Driver.txt"
           Compress-Archive "KVM Share" kvm-share-windows.zip
           $hash = (Get-FileHash kvm-share-windows.zip -Algorithm SHA256).Hash.ToLower()
           # Перевод строки LF: с CRLF не работает sha256sum -c.

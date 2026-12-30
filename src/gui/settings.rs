@@ -1,7 +1,7 @@
 //! Настройки.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText, Ui};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyNameTextW, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW};
@@ -10,7 +10,7 @@ use super::theme::*;
 use crate::config::{Config, Hotkey, Mods, Role};
 use crate::engine::{is_modifier, vk};
 use crate::hub::Hub;
-use crate::win::system;
+use crate::win::{driver, monitor, system};
 
 pub struct State {
     autostart: bool,
@@ -19,6 +19,8 @@ pub struct State {
     port: String,
     recording: Option<usize>,
     confirm_unpair: bool,
+    /// Когда последний раз проверяли, стоит ли наш драйвер монитора.
+    driver: (bool, Instant),
 }
 
 pub fn hotkey_name(h: &Hotkey) -> String {
@@ -64,6 +66,7 @@ impl State {
             port: c.port.to_string(),
             recording: None,
             confirm_unpair: false,
+            driver: (driver::is_ours(), Instant::now()),
         }
     }
 
@@ -113,6 +116,7 @@ impl State {
             ("Отправить скопированные файлы", &mut hk.send_files, false),
             ("Закрепить курсор на текущем экране", &mut hk.lock, true),
             ("Режим игры", &mut hk.game, true),
+            ("Второй ПК как монитор и обратно", &mut hk.monitor, false),
             ("Выйти из программы", &mut hk.quit, true),
         ];
         egui::Grid::new("hotkeys").num_columns(3).spacing([18.0, 8.0]).show(ui, |ui| {
@@ -233,6 +237,17 @@ impl State {
                 system::open_path(&crate::logger::path());
             }
         });
+        if self.driver.1.elapsed() > Duration::from_secs(2) {
+            self.driver = (driver::is_ours(), Instant::now());
+        }
+        if self.driver.0 {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Удалить драйвер монитора").clicked() {
+                    monitor::uninstall_driver(hub);
+                }
+                note(ui, "Нужен только для режима «Монитор этого ПК».");
+            });
+        }
         note(ui, concat!("KVM Share ", env!("CARGO_PKG_VERSION")));
     }
 }

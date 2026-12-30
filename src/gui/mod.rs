@@ -11,7 +11,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Align, Layout, RichText, Stroke, vec2};
 
 use crate::config::Role;
-use crate::hub::{Hub, LinkState, UiState};
+use crate::hub::{Hub, LinkState, MonitorState, UiState};
 use crate::win::system;
 use theme::*;
 
@@ -143,6 +143,8 @@ fn status(state: &UiState, role: Role) -> (egui::Color32, String) {
     match &state.link {
         LinkState::Connected => {
             let place = match (role, state.engaged) {
+                (Role::Main, _) if state.monitor.state == MonitorState::Active => format!("«{}» — второй монитор", state.peer_name),
+                (Role::Controlled, _) if state.monitor.showing => format!("Монитор «{}»", state.peer_name),
                 (Role::Main, true) => format!("Управляете «{}»", state.peer_name),
                 (Role::Controlled, true) => format!("Управляет «{}»", state.peer_name),
                 _ => format!("«{}» на связи", state.peer_name),

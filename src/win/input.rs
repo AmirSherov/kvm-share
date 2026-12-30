@@ -21,7 +21,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::{Target, create_window, message_loop};
-use crate::config::{Config, Hotkey, Role};
+use crate::config::{Config, Hotkey, Mode, Role};
 use crate::engine::{Action, Engine, Probe, Settings, Verdict};
 use crate::hub::Hub;
 use crate::proto::{Button, Ctl, Key};
@@ -32,6 +32,7 @@ const WM_TOGGLE: u32 = WM_APP + 2;
 const TIMER_WATCHDOG: usize = 1;
 const TIMER_SCREENS: usize = 2;
 const HOTKEY_SEND: i32 = 1;
+const HOTKEY_MONITOR: i32 = 2;
 /// Размер невидимого окна под «припаркованным» курсором.
 const CLOAK: i32 = 8;
 /// Столько мс ввода мимо хука означает, что Windows его отключила.
@@ -47,7 +48,8 @@ struct State {
     last_event: u32,
     guard_fullscreen: bool,
     lock_together: bool,
-    hotkey: Option<Hotkey>,
+    /// Горячие клавиши, зарегистрированные в Windows: отправка файлов и смена режима.
+    registered: [Option<Hotkey>; 2],
     slow: Sender<Job>,
 }
 
@@ -169,7 +171,7 @@ fn run(hub: Arc<Hub>, ready: Sender<Target>) {
             last_event: GetTickCount(),
             guard_fullscreen: config.block_in_fullscreen,
             lock_together: config.lock_together,
-            hotkey: None,
+            registered: [None; 2],
             slow,
         }));
         refresh();
@@ -199,6 +201,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         WM_TIMER if w.0 == TIMER_WATCHDOG => watchdog(),
         WM_HOTKEY if w.0 as i32 == HOTKEY_SEND => slow(send_files),
+        WM_HOTKEY if w.0 as i32 == HOTKEY_MONITOR => slow(|hub| hub.toggle_mode()),
         WM_WTSSESSION_CHANGE if w.0 == WTS_SESSION_LOCK => {
             act(|s| {
                 let mut actions = s.engine.reset();
@@ -306,19 +309,24 @@ fn refresh() {
         if need_hooks != s.hooks.is_some() {
             if need_hooks { install(s) } else { uninstall(s) }
         }
-        // На управляемом ПК хуков нет, там хватает обычной горячей клавиши.
-        let hotkey = Some(config.hotkeys.send_files).filter(|h| h.vk != 0 && config.role == Some(Role::Controlled));
-        if hotkey != s.hotkey {
-            register_hotkey(s.window, hotkey);
-            s.hotkey = hotkey;
+        // Без хуков (управляемый ПК, режим монитора) хватает обычной горячей клавиши.
+        let wanted = [
+            Some(config.hotkeys.send_files).filter(|h| h.vk != 0 && !need_hooks && (config.role == Some(Role::Controlled) || config.mode == Mode::Monitor)),
+            Some(config.hotkeys.monitor).filter(|h| h.vk != 0 && config.role.is_some()),
+        ];
+        for (i, id) in [HOTKEY_SEND, HOTKEY_MONITOR].into_iter().enumerate() {
+            if wanted[i] != s.registered[i] {
+                register_hotkey(s.window, id, wanted[i]);
+                s.registered[i] = wanted[i];
+            }
         }
         actions
     });
 }
 
-fn register_hotkey(window: HWND, hotkey: Option<Hotkey>) {
+fn register_hotkey(window: HWND, id: i32, hotkey: Option<Hotkey>) {
     unsafe {
-        let _ = UnregisterHotKey(Some(window), HOTKEY_SEND);
+        let _ = UnregisterHotKey(Some(window), id);
         if let Some(h) = hotkey {
             let mut mods = MOD_NOREPEAT;
             for (on, flag) in [(h.mods.ctrl, MOD_CONTROL), (h.mods.alt, MOD_ALT), (h.mods.shift, MOD_SHIFT), (h.mods.win, MOD_WIN)] {
@@ -326,8 +334,8 @@ fn register_hotkey(window: HWND, hotkey: Option<Hotkey>) {
                     mods |= flag;
                 }
             }
-            if RegisterHotKey(Some(window), HOTKEY_SEND, mods, h.vk as u32).is_err() {
-                log::warn!("горячая клавиша отправки файлов занята другой программой");
+            if RegisterHotKey(Some(window), id, mods, h.vk as u32).is_err() {
+                log::warn!("горячая клавиша {id} занята другой программой");
             }
         }
     }

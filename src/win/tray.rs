@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::{Target, create_window, input, message_loop, system};
-use crate::config::Role;
+use crate::config::{Mode, Role};
 use crate::hub::Hub;
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -25,6 +25,7 @@ const TOGGLE: usize = 2;
 const SEND: usize = 3;
 const FOLDER: usize = 4;
 const QUIT: usize = 5;
+const MONITOR: usize = 6;
 
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
@@ -159,7 +160,9 @@ fn update_tip(window: HWND) {
 fn menu(window: HWND) {
     let Some(hub) = hub() else { return };
     let connected = hub.is_connected();
-    let main = hub.config().role == Some(Role::Main);
+    let config = hub.config();
+    let main = config.role == Some(Role::Main);
+    let monitor = if main { config.mode == Mode::Monitor } else { hub.peek().monitor.showing };
     let choice = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let item = |id: usize, text: &str, enabled: bool| {
@@ -170,7 +173,11 @@ fn menu(window: HWND) {
         let _ = SetMenuDefaultItem(menu, OPEN as u32, 0);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         if main {
-            item(TOGGLE, "Переключить управление", connected);
+            item(TOGGLE, "Переключить управление", connected && !monitor);
+        }
+        item(MONITOR, if main { "Второй ПК как монитор" } else { "Этот ПК как монитор" }, connected || monitor);
+        if monitor {
+            CheckMenuItem(menu, MONITOR as u32, MF_CHECKED.0);
         }
         item(SEND, "Отправить скопированные файлы", connected);
         item(FOLDER, "Папка с полученными файлами", true);
@@ -187,6 +194,10 @@ fn menu(window: HWND) {
     match choice {
         OPEN => system::show_main_window(),
         TOGGLE => input::request_toggle(),
+        // Перестройка экранов занимает время, а меню держит поток значка.
+        MONITOR => {
+            thread::spawn(move || hub.toggle_mode());
+        }
         SEND => {
             if let Some(p) = hub.platform() {
                 p.send_clipboard_files();

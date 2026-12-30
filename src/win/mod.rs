@@ -1,12 +1,19 @@
 //! Всё, что связано с Windows.
 
+pub mod capture;
 pub mod clipboard;
+pub mod codec;
+pub mod display;
+pub mod driver;
 pub mod dropzone;
 pub mod files;
+pub mod gpu;
 pub mod inject;
 pub mod input;
+pub mod monitor;
 pub mod system;
 pub mod tray;
+pub mod viewer;
 
 use std::sync::Arc;
 
@@ -17,9 +24,11 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR};
 
+use crate::config::Role;
 use crate::geometry::{Desktop, Monitor, Rect};
 use crate::hub::{Hub, Platform};
 use crate::proto::{ClipItem, Ctl};
+use crate::transport::Secure;
 
 pub fn module() -> HINSTANCE {
     unsafe { GetModuleHandleW(None) }.map(|m| HINSTANCE(m.0)).unwrap_or_default()
@@ -95,6 +104,8 @@ pub struct Windows {
     clipboard: clipboard::ClipboardThread,
     drop: dropzone::DropThread,
     tray: Option<tray::Tray>,
+    /// Отладка двух копий на одном ПК.
+    debug: bool,
 }
 
 impl Windows {
@@ -105,6 +116,7 @@ impl Windows {
             clipboard: clipboard::ClipboardThread::start(hub.clone()),
             drop: dropzone::DropThread::start(hub.clone()),
             tray: with_tray.then(|| tray::Tray::start(hub.clone())),
+            debug: false,
         }
     }
 
@@ -112,6 +124,7 @@ impl Windows {
     /// копий программы на одном ПК.
     pub fn log_input_only(mut self) -> Self {
         self.injector = inject::Injector::new(true);
+        self.debug = true;
         self
     }
 }
@@ -148,5 +161,15 @@ impl Platform for Windows {
         if let Some(t) = &self.tray {
             t.notify(title, text);
         }
+    }
+    fn video(&self, hub: &Arc<Hub>, secure: Secure) {
+        if hub.config().role == Some(Role::Main) {
+            capture::run(hub, secure);
+        } else {
+            viewer::run(hub, secure, self.debug);
+        }
+    }
+    fn remove_monitor(&self) {
+        display::close();
     }
 }

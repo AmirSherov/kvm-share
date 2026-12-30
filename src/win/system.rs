@@ -15,7 +15,7 @@ use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -185,6 +185,32 @@ pub fn run_elevated(args: &str) -> bool {
         ShellExecuteW(None, w!("runas"), &HSTRING::from(exe().as_os_str()), &HSTRING::from(args), None, SW_SHOWNORMAL)
     };
     result.0 as isize > 32
+}
+
+/// Запустить себя от администратора и дождаться результата.
+pub fn run_elevated_and_wait(args: &str) -> Result<(), String> {
+    let (file, args) = (HSTRING::from(exe().as_os_str()), HSTRING::from(args));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe {
+        if let Err(e) = ShellExecuteExW(&mut info) {
+            let refused = e.code() == ERROR_CANCELLED.to_hresult();
+            return Err(if refused { "нет разрешения администратора".into() } else { e.message() });
+        }
+        let mut code = 0;
+        WaitForSingleObject(info.hProcess, INFINITE);
+        let read = GetExitCodeProcess(info.hProcess, &mut code);
+        let _ = CloseHandle(info.hProcess);
+        read.map_err(|e| e.message())?;
+        if code == 0 { Ok(()) } else { Err(format!("{} (0x{code:08X})", windows::core::HRESULT(code as i32).message())) }
+    }
 }
 
 fn netsh(args: &[&str]) -> Option<String> {

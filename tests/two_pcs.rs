@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kvm_share::config::{Config, Role};
+use kvm_share::config::{Config, Mode, Role};
 use kvm_share::geometry::{Desktop, Monitor, Rect};
 use kvm_share::hub::{ConnectRequest, Hub, LinkState, Platform, TransferState};
-use kvm_share::proto::{ClipItem, Ctl};
+use kvm_share::proto::{ClipItem, Ctl, Video, VideoReply};
 use kvm_share::transfer::{self, RangeReader};
-use kvm_share::transport::Identity;
+use kvm_share::transport::{Identity, Secure};
 use kvm_share::{net, proto};
 
 #[derive(Default)]
@@ -20,6 +20,8 @@ struct Seen {
     input: Vec<Ctl>,
     clipboard: Vec<ClipItem>,
     offers: Vec<u64>,
+    frames: Vec<usize>,
+    video_open: bool,
 }
 
 struct Fake(Arc<Mutex<Seen>>);
@@ -42,6 +44,30 @@ impl Platform for Fake {
     fn drop_zones(&self, _: Vec<Rect>) {}
     fn lock_screen(&self) {}
     fn notify(&self, _: &str, _: &str) {}
+    /// Вместо захвата экрана: главный шлёт кадры, второй подтверждает каждый.
+    fn video(&self, hub: &Arc<Hub>, mut secure: Secure) {
+        self.0.lock().unwrap().video_open = true;
+        if hub.config().role == Some(Role::Main) {
+            let mut id = 0;
+            loop {
+                id += 1;
+                let data = vec![id as u8; id as usize % 7 * 100_000];
+                if secure.writer.send(&Video::Frame { id, data }).is_err() || !matches!(secure.reader.recv(), Ok(VideoReply::Shown(i)) if i == id) {
+                    break;
+                }
+            }
+        } else {
+            while let Ok(Video::Frame { id, data }) = secure.reader.recv::<Video>() {
+                assert!(data.iter().all(|b| *b == id as u8));
+                self.0.lock().unwrap().frames.push(data.len());
+                if secure.writer.send(&VideoReply::Shown(id)).is_err() {
+                    break;
+                }
+            }
+        }
+        self.0.lock().unwrap().video_open = false;
+    }
+    fn remove_monitor(&self) {}
 }
 
 struct Node {
@@ -171,6 +197,40 @@ fn input_reaches_only_the_controlled_pc() {
     assert_eq!(input[input.len() - 2], Ctl::Move { x: 499, y: 0 }, "последняя позиция не теряется");
     thread::sleep(Duration::from_millis(100));
     assert!(a.seen.lock().unwrap().input.is_empty(), "управляемый ПК не может управлять главным");
+}
+
+#[test]
+fn monitor_mode_opens_and_closes_the_picture_channel() {
+    let (a, b, _) = paired();
+    let open = |n: &Node| n.seen.lock().unwrap().video_open;
+    assert!(a.hub.layout().is_some());
+
+    // Пока режим выключен, канал картинки не открыть.
+    a.hub.send(Ctl::Monitor(true));
+    thread::sleep(Duration::from_millis(600));
+    assert!(!open(&a) && !open(&b));
+
+    a.hub.set_mode(Mode::Monitor);
+    until("кадры идут", || b.seen.lock().unwrap().frames.len() > 30);
+    assert!(a.hub.layout().is_none(), "курсор не должен уходить на второй ПК как на отдельный");
+    // Буфер обмена работает и в этом режиме.
+    let items = vec![ClipItem::Text("текст".into())];
+    net::send_clipboard(&a.hub, &items);
+    until("буфер", || b.seen.lock().unwrap().clipboard == items);
+
+    // Обрыв связи: картинка возвращается после новой просьбы главного.
+    a.hub.disconnect();
+    until("канал закрыт", || !open(&a) && !open(&b));
+    ready(&a, &b);
+    a.hub.send(Ctl::Monitor(true));
+    until("канал снова открыт", || open(&a) && open(&b));
+
+    // Второй ПК просит выключить режим.
+    b.hub.set_mode(Mode::Share);
+    until("режим выключен", || a.hub.config().mode == Mode::Share);
+    a.hub.send(Ctl::Monitor(false));
+    until("канал закрыт", || !open(&a) && !open(&b));
+    assert!(a.hub.layout().is_some());
 }
 
 #[test]

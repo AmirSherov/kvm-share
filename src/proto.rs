@@ -1,18 +1,20 @@
 //! Сообщения между двумя ПК.
 //!
-//! Соединений два: `Control` — ввод и служебные команды (маленькие, срочные),
-//! `Bulk` — буфер обмена и файлы. Так копирование гигабайтов не тормозит мышь.
+//! Соединения раздельные: `Control` — ввод и служебные команды (маленькие, срочные),
+//! `Bulk` — буфер обмена и файлы, `Video` — картинка второго монитора.
+//! Так копирование гигабайтов не тормозит мышь.
 //! Новые варианты добавляются только в конец: postcard кодирует их номером.
 
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Desktop, Rect};
 
-pub const PROTOCOL: u16 = 2;
+pub const PROTOCOL: u16 = 3;
 pub const DEFAULT_PORT: u16 = 5555;
 
 pub const MAX_CONTROL_MESSAGE: usize = 1 << 20;
 pub const MAX_BULK_MESSAGE: usize = 256 << 20;
+pub const MAX_VIDEO_MESSAGE: usize = 32 << 20;
 /// Размер одного запроса на чтение файла.
 pub const CHUNK: u32 = 256 * 1024;
 
@@ -20,6 +22,7 @@ pub const CHUNK: u32 = 256 * 1024;
 pub enum Channel {
     Control,
     Bulk,
+    Video,
 }
 
 /// Первое сообщение управляемого ПК после шифрованного рукопожатия.
@@ -83,6 +86,32 @@ pub enum Ctl {
     LockScreen,
     /// Второй ПК разорвал сопряжение.
     Unpair,
+    /// От главного: режим второго монитора включён или выключен.
+    /// От управляемого: просьба включить или выключить его.
+    Monitor(bool),
+}
+
+/// Главный ПК → экран второго монитора.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Video {
+    /// Размер картинки; дальше идёт новый поток H.264.
+    Start { width: u32, height: u32, fps: u32 },
+    Frame { id: u32, #[serde(with = "serde_bytes")] data: Vec<u8> },
+    /// Левый верхний угол курсора в пикселях картинки; `None` — курсора здесь нет.
+    Cursor(Option<(i32, i32)>),
+    /// Рисунок курсора: RGBA, прозрачность 1 значит «инвертировать фон».
+    CursorShape { width: u32, height: u32, #[serde(with = "serde_bytes")] rgba: Vec<u8> },
+    KeepAlive,
+}
+
+/// Экран второго монитора → главный ПК.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum VideoReply {
+    /// Кадр показан.
+    Shown(u32),
+    /// Декодер сбился, нужен ключевой кадр.
+    NeedKey,
+    KeepAlive,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

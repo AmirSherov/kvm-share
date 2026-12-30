@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::Role;
+use crate::config::{Mode, Role};
 use crate::hub::{Found, Hub, Link, LinkState};
-use crate::proto::{Bulk, Channel, ClipItem, Ctl, Hello, MAX_BULK_MESSAGE, MAX_CONTROL_MESSAGE, PROTOCOL, Welcome};
+use crate::proto::{Bulk, Channel, ClipItem, Ctl, Hello, MAX_BULK_MESSAGE, MAX_CONTROL_MESSAGE, MAX_VIDEO_MESSAGE, PROTOCOL, Welcome};
 use crate::transfer;
 use crate::transport::{Secure, new_code};
 
@@ -22,6 +22,8 @@ const PING_INTERVAL: Duration = Duration::from_millis(400);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
 const BULK_KEEPALIVE: Duration = Duration::from_secs(5);
 const BULK_TIMEOUT: Duration = Duration::from_secs(25);
+/// Обе стороны шлют что-нибудь в канал картинки не реже раза в секунду.
+const VIDEO_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_millis(1000);
 const MAX_HANDSHAKES: usize = 8;
 const FAILURES_PER_CODE: u32 = 5;
@@ -91,6 +93,7 @@ fn run_main(hub: &Arc<Hub>, epoch: u64) {
                     run_control(&hub, secure, &name);
                 }
                 Ok(Some((secure, Channel::Bulk, _))) => run_bulk(&hub, secure),
+                Ok(Some((secure, Channel::Video, _))) => run_video(&hub, secure),
                 Ok(None) => {}
                 Err(e) => log::warn!("подключение с {address} отклонено: {e}"),
             }
@@ -113,7 +116,8 @@ fn accept(hub: &Arc<Hub>, stream: TcpStream) -> io::Result<Option<(Secure, Chann
     let peer_name = clean_name(&hello.name);
     let name = hub.config().name;
     let known = hub.paired_with(&secure.peer_key);
-    if hello.channel == Channel::Bulk && (!known || !hub.is_connected()) {
+    let monitor = hub.config().mode == Mode::Monitor;
+    if hello.channel != Channel::Control && (!known || !hub.is_connected()) || hello.channel == Channel::Video && !monitor {
         secure.writer.send(&Welcome::PairingClosed)?;
         return Ok(None);
     }
@@ -226,9 +230,10 @@ fn attempt(hub: &Arc<Hub>, address: &str, code: Option<&str>, manual: bool) -> b
         Ok(Connected::Ready(secure, name)) => {
             hub.remember_peer(&name, &secure.peer_key, &target);
             let id = hub.next_id();
-            let (h, key) = (hub.clone(), secure.peer_key.clone());
-            let t = target.clone();
-            thread::spawn(move || keep_bulk(&h, id, &t, &key));
+            for keep in [keep_bulk, keep_video] {
+                let (h, key, t) = (hub.clone(), secure.peer_key.clone(), target.clone());
+                thread::spawn(move || keep(&h, id, &t, &key));
+            }
             run_control_as(hub, secure, &name, id);
             (LinkState::Searching, None, true)
         }
@@ -293,12 +298,52 @@ fn session_alive(hub: &Hub, id: u64) -> bool {
     hub.control.lock().unwrap().as_ref().is_some_and(|l| l.id == id)
 }
 
-/// Держать канал данных, пока жива управляющая сессия `id`.
-fn keep_bulk(hub: &Arc<Hub>, id: u64, target: &str, key: &str) {
+fn wait_session(hub: &Hub, id: u64) {
     let started = Instant::now();
     while !session_alive(hub, id) && started.elapsed() < Duration::from_secs(2) {
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Держать канал картинки, пока главный ПК просит быть его монитором.
+fn keep_video(hub: &Arc<Hub>, id: u64, target: &str, key: &str) {
+    wait_session(hub, id);
+    while session_alive(hub, id) {
+        if hub.video_wanted.load(Ordering::SeqCst) {
+            match connect(hub, target, Channel::Video, None) {
+                Ok(Connected::Ready(secure, _)) if secure.peer_key == key => run_video(hub, *secure),
+                Ok(_) => log::debug!("канал картинки пока не принят"),
+                Err(e) => log::debug!("канал картинки: {e}"),
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn run_video(hub: &Arc<Hub>, mut secure: Secure) {
+    let id = hub.next_id();
+    let setup = secure.set_timeouts(Some(VIDEO_TIMEOUT), Some(VIDEO_TIMEOUT)).and_then(|()| secure.socket());
+    let (Ok(socket), Some(platform)) = (setup, hub.platform()) else { return };
+    secure.reader.set_limit(MAX_VIDEO_MESSAGE);
+    if let Some((_, old)) = hub.video.lock().unwrap().replace((id, socket)) {
+        let _ = old.shutdown(std::net::Shutdown::Both);
+    }
+    // Режим могли выключить, пока канал открывался: тогда разрывать было нечего.
+    let main = hub.config().role == Some(Role::Main);
+    let wanted = if main { hub.config().mode == Mode::Monitor } else { hub.video_wanted.load(Ordering::SeqCst) };
+    if wanted && hub.is_connected() {
+        platform.video(hub, secure);
+    }
+    let mut video = hub.video.lock().unwrap();
+    if video.as_ref().is_some_and(|(v, _)| *v == id) {
+        *video = None;
+    }
+}
+
+/// Держать канал данных, пока жива управляющая сессия `id`.
+fn keep_bulk(hub: &Arc<Hub>, id: u64, target: &str, key: &str) {
+    wait_session(hub, id);
     while session_alive(hub, id) {
         match connect(hub, target, Channel::Bulk, None) {
             Ok(Connected::Ready(secure, _)) if secure.peer_key == key => run_bulk(hub, *secure),
@@ -328,12 +373,15 @@ fn run_control_as(hub: &Arc<Hub>, secure: Box<Secure>, name: &str, id: u64) {
         *control = None;
     }
     hub.drop_bulk();
+    hub.drop_video();
+    hub.video_wanted.store(false, Ordering::SeqCst);
     let role = hub.config().role;
     hub.ui(|ui| {
         ui.link = if role == Some(Role::Main) { LinkState::Waiting } else { LinkState::Searching };
         ui.remote = None;
         ui.latency_us = None;
         ui.engaged = false;
+        ui.monitor.showing = false;
     });
     if let Some(p) = hub.platform() {
         p.input(&Ctl::Leave);
@@ -403,12 +451,24 @@ fn control_session(hub: &Arc<Hub>, mut secure: Secure, name: &str, id: u64) -> i
                 thread::spawn(move || h.unpair(false));
                 return Ok(());
             }
+            Ctl::Monitor(on) if is_main => {
+                // Смена режима перестраивает экраны — не держим сеть.
+                let h = hub.clone();
+                thread::spawn(move || h.set_mode(if on { Mode::Monitor } else { Mode::Share }));
+            }
             // Управлять вводом может только главный ПК.
             _ if is_main => {}
             Ctl::Edges(zones) => {
                 if let Some(p) = hub.platform() {
                     p.drop_zones(zones.into_iter().take(64).collect());
                 }
+            }
+            Ctl::Monitor(on) => {
+                hub.video_wanted.store(on, Ordering::SeqCst);
+                if !on {
+                    hub.drop_video();
+                }
+                hub.ui(|ui| ui.monitor.showing = on);
             }
             Ctl::LockScreen => {
                 if let (Some(p), true) = (hub.platform(), hub.config().lock_together) {
